@@ -7,7 +7,7 @@ import 'package:team_ar/core/network/api_service.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
-import 'package:team_ar/features/admin_panal/widget/admin_manage_card.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/chat/model/chat_user_model.dart';
 import 'package:team_ar/features/chat/services/supabase_chat_service.dart';
 import 'package:team_ar/features/diet/logic/user_diet_cubit.dart';
@@ -43,7 +43,7 @@ class NavigationClick extends StatelessWidget {
             await supabaseService.getTrainerIdForTrainee(currentUserId);
         if (trainerId != null && trainerId.isNotEmpty) {
           id = trainerId;
-          name = 'المدرب';
+          name = safeTr('common.coach', fallback: 'المدرب');
           email = '';
           log('Trainer ID from Supabase fallback: id=$id');
         }
@@ -67,7 +67,7 @@ class NavigationClick extends StatelessWidget {
         if (contacts.isNotEmpty) {
           final trainer = contacts.first;
           id = trainer.id ?? '';
-          name = trainer.userName ?? 'المدرب';
+          name = trainer.userName ?? safeTr('common.coach', fallback: 'المدرب');
           email = trainer.email ?? '';
           log('Trainer info from REST API: id=$id, name=$name');
         }
@@ -80,14 +80,14 @@ class NavigationClick extends StatelessWidget {
     if (id != null && id.isNotEmpty) {
       await SharedPreferencesHelper.setString(AppConstants.trainerId, id);
       await SharedPreferencesHelper.setString(
-          AppConstants.trainerName, name ?? 'المدرب');
+          AppConstants.trainerName, name ?? safeTr('common.coach', fallback: 'المدرب'));
       await SharedPreferencesHelper.setString(
           AppConstants.trainerEmail, email ?? '');
     }
 
     return ChatUserModel(
       id: id ?? '',
-      userName: name ?? 'المدرب',
+      userName: name ?? safeTr('common.coach', fallback: 'المدرب'),
       email: email ?? '',
     );
   }
@@ -118,24 +118,86 @@ class NavigationClick extends StatelessWidget {
           }
           if (state.navbarItem == NavBarItems.chat) {
             return Scaffold(
+              backgroundColor: const Color(0xFFF8FAFC),
               body: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Column(
-                    children: [
-                      SizedBox(height: 30.h),
-                      AdminManageCard(
-                        title: "تواصل معنا",
-                        cardColor: AppColors.lightBlue,
-                        onTap: () async {
-                          final trainer = await _getTrainerModel();
-                          if (context.mounted) {
-                            Navigator.pushNamed(context, Routes.chat,
-                                arguments: trainer);
-                          }
-                        },
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24.w),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20.r),
+                      onTap: () async {
+                        final trainer = await _getTrainerModel();
+                        if (context.mounted) {
+                          Navigator.pushNamed(
+                            context,
+                            Routes.chat,
+                            arguments: trainer,
+                          );
+                        }
+                      },
+                      child: Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.all(22.w),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20.r),
+                          border: Border.all(
+                            color: const Color(0xFF00A884)
+                                .withValues(alpha: 0.25),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircleAvatar(
+                              radius: 32.r,
+                              backgroundColor: const Color(0xFF00A884)
+                                  .withValues(alpha: 0.12),
+                              child: Icon(
+                                Icons.chat_rounded,
+                                size: 32.sp,
+                                color: const Color(0xFF00A884),
+                              ),
+                            ),
+                            SizedBox(height: 14.h),
+                            Text(
+                              safeTr(
+                                'homeUser.directChatTitle',
+                                fallback: 'التواصل المباشر مع المدرب',
+                                context: context,
+                              ),
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 17.sp,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.black,
+                              ),
+                            ),
+                            SizedBox(height: 6.h),
+                            Text(
+                              safeTr(
+                                'homeUser.directChatSub',
+                                fallback: 'اضغط لفتح المحادثة النصية الفورية مع الكابتن',
+                                context: context,
+                              ),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 12.5.sp,
+                                color: AppColors.grey,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),

@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
+import 'package:team_ar/core/utils/smart_search_helper.dart';
+import 'package:team_ar/core/widgets/custom_text_form_field.dart';
 import 'package:team_ar/features/home/admin/logic/trainees_cubit.dart';
 import 'package:team_ar/features/home/admin/logic/trainees_state.dart';
+import 'package:team_ar/features/home/admin/widget/admin_error_section.dart';
 import 'package:team_ar/features/users_management/widget/user_status_card.dart';
 import '../../../core/routing/routes.dart';
 import '../../../core/theme/app_colors.dart';
@@ -20,6 +24,9 @@ class UsersAboutToExpireScreen extends StatefulWidget {
 }
 
 class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
   @override
   void initState() {
     context.read<TraineeCubit>().getUsersAboutToExpired();
@@ -27,7 +34,14 @@ class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    context.locale;
     return Scaffold(
       backgroundColor: AppColors.white,
       appBar: AppBar(
@@ -46,18 +60,21 @@ class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
       ),
       body: BlocBuilder<TraineeCubit, TraineeState>(
         builder: (context, state) {
+          final cubit = context.read<TraineeCubit>();
+          final isLoading = state is TraineeLoading;
           return RefreshIndicator(
-            onRefresh: () async =>
-                context.read<TraineeCubit>().getUsersAboutToExpired(),
+            onRefresh: () => cubit.getUsersAboutToExpired(),
             child: Column(
               children: [
                 Container(
                   margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
                   padding: EdgeInsets.all(14.r),
                   decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.12),
+                    color: Colors.orange.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(14.r),
-                    border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                    border: Border.all(
+                      color: Colors.orange.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -78,6 +95,11 @@ class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
                     ],
                   ),
                 ),
+                if (cubit.isShowingCachedData && state is TraineeSuccess)
+                  AdminCachedDataBanner(
+                    isRetrying: isLoading,
+                    onRetry: () => cubit.getUsersAboutToExpired(),
+                  ),
                 SizedBox(height: 8.h),
                 if (state is TraineeLoading)
                   Padding(
@@ -85,30 +107,85 @@ class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
                     child: const LinearProgressIndicator(
                         color: AppColors.primaryColor),
                   ),
-                if (state is TraineeSuccess && state.trainees.isNotEmpty)
-                  Expanded(
-                    child: ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      itemCount: state.trainees.length,
-                      padding: EdgeInsets.only(top: 4.h, bottom: 20.h),
-                      itemBuilder: (context, index) => InkWell(
-                        onTap: () {
-                          Navigator.pushNamed(
-                            context,
-                            Routes.userInfo,
-                            arguments: state.trainees[index],
-                          );
-                        },
-                        child: UserStatusCard(
-                          firstName: state.trainees[index].userName ?? "",
-                          isActive: (state.trainees[index].remindDays ?? 0) > 0,
-                          currentDays: state.trainees[index].remindDays ?? 0,
-                        ),
-                      ),
+                if (state is TraineeSuccess && state.trainees.isNotEmpty) ...[
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16.w),
+                    child: CustomTextFormField(
+                      controller: _searchController,
+                      hintText: AppLocalKeys.searchByName.tr(),
+                      prefixIcon: Icons.search_rounded,
+                      suffixIcon:
+                          _searchQuery.isNotEmpty ? Icons.close_rounded : null,
+                      onSuffixTap: _searchQuery.isNotEmpty
+                          ? () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            }
+                          : null,
+                      isAdmin: true,
+                      iconColor: AppColors.primaryColor,
+                      onChanged: (val) => setState(() => _searchQuery = val),
                     ),
                   ),
+                  SizedBox(height: 8.h),
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final filtered = state.trainees.where((t) {
+                          return SmartSearchHelper.matchesAnyField(
+                            _searchQuery,
+                            [
+                              t.userName,
+                              t.name,
+                              t.phone,
+                              t.phoneNumber,
+                              t.email,
+                            ],
+                          );
+                        }).toList();
+
+                        if (filtered.isEmpty) {
+                          return Center(
+                            child: Text(
+                              safeTr(
+                                'chat.noSearchMatches',
+                                fallback: 'لا توجد نتائج بحث مطابقة',
+                                context: context,
+                              ),
+                              style: TextStyle(
+                                color: AppColors.black.withValues(alpha: 0.7),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15.sp,
+                              ),
+                            ),
+                          );
+                        }
+
+                        return ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          itemCount: filtered.length,
+                          padding: EdgeInsets.only(top: 4.h, bottom: 20.h),
+                          itemBuilder: (context, index) => InkWell(
+                            onTap: () {
+                              Navigator.pushNamed(
+                                context,
+                                Routes.userInfo,
+                                arguments: filtered[index],
+                              );
+                            },
+                            child: UserStatusCard(
+                              firstName: filtered[index].userName ?? "",
+                              isActive: (filtered[index].remindDays ?? 0) > 0,
+                              currentDays: filtered[index].remindDays ?? 0,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
                 if (state is TraineeSuccess && state.trainees.isEmpty)
                   Expanded(
                     child: ListView(
@@ -128,12 +205,15 @@ class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
                             SizedBox(height: 16.h),
                             Text(
                               "لا يوجد أعضاء اقترب انتهاء اشتراكاتهم حالياً",
-                              style:
-                                  Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                        color: AppColors.black.withOpacity(.6),
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 16.sp,
-                                      ),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    color:
+                                        AppColors.black.withValues(alpha: .6),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16.sp,
+                                  ),
                             ),
                           ],
                         ),
@@ -147,16 +227,13 @@ class _UsersAboutToExpireScreenState extends State<UsersAboutToExpireScreen> {
                         parent: BouncingScrollPhysics(),
                       ),
                       children: [
-                        SizedBox(height: 100.h),
-                        Center(
-                          child: Text(
-                            state.errorMessage,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.red,
-                                  fontSize: 18.sp,
-                                ),
-                          ),
+                        SizedBox(height: 60.h),
+                        AdminNetworkErrorSection(
+                          errorMessage: state.errorMessage,
+                          isRetrying: isLoading,
+                          isAuthError: cubit.lastErrorStatusCode == 401 ||
+                              cubit.lastErrorStatusCode == 403,
+                          onRetry: () => cubit.getUsersAboutToExpired(),
                         ),
                       ],
                     ),

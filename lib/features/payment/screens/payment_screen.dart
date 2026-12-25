@@ -1,7 +1,5 @@
 import 'dart:developer';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:team_ar/core/utils/app_constants.dart';
-import 'package:team_ar/core/utils/app_local_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -9,10 +7,14 @@ import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_service.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/home/admin/data/trainee_model.dart'
     as admin_user;
 import 'package:team_ar/features/payment/logic/payment_cubit.dart';
 import 'package:team_ar/features/payment/model/payment_model.dart';
+import 'package:team_ar/features/payment/model/pending_registration_data.dart';
 import 'package:team_ar/features/payment/repository/payment_repository.dart';
 import 'package:team_ar/features/payment/screens/payment_result_screen.dart';
 import 'package:team_ar/features/payment/widgets/customer_info_card.dart';
@@ -23,50 +25,54 @@ import 'package:team_ar/features/plans_screen/model/user_plan.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class PaymentScreen extends StatefulWidget {
-  final String userId;
+  final String? userId;
+  final PendingRegistrationData? pendingRegistration;
 
-  const PaymentScreen({super.key, required this.userId});
+  const PaymentScreen({
+    super.key,
+    this.userId,
+    this.pendingRegistration,
+  }) : assert(userId != null || pendingRegistration != null);
 
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  late PaymentCubit _paymentCubit;
+  late final PaymentCubit _paymentCubit;
   bool _isLoadingUserData = true;
+  bool _hasHandledPaymentResult = false;
   admin_user.TraineeModel? _userData;
   UserPlan? _planData;
 
   @override
   void initState() {
     super.initState();
-    debugPrint('=== بداية تهيئة شاشة الدفع ===');
     _paymentCubit = PaymentCubit(getIt<PaymentRepository>());
-    _fetchUserAndPlan(widget.userId).whenComplete(() {
-      if (mounted) {
-        setState(() {
-          _isLoadingUserData = false;
-        });
-      }
-    });
+    if (widget.pendingRegistration != null) {
+      _planData = widget.pendingRegistration!.plan;
+      _isLoadingUserData = false;
+    } else {
+      _fetchUserAndPlan(widget.userId!).whenComplete(() {
+        if (mounted) {
+          setState(() => _isLoadingUserData = false);
+        }
+      });
+    }
   }
 
   Future<void> _fetchUserAndPlan(String userId) async {
     try {
       final api = getIt<ApiService>();
       final user = await api.getLoggedUserData(userId);
-      setState(() {
-        _userData = user;
-      });
-      // If no plan passed, and user has packageId, fetch plan
+      if (!mounted) return;
+      setState(() => _userData = user);
+
       final pkgId = user.packageId;
-      debugPrint('Fetched user. packageId=$pkgId');
       if (pkgId != null) {
         try {
           final plan = await api.getPlan(pkgId);
-          setState(() {
-            _planData = plan;
-          });
+          if (mounted) setState(() => _planData = plan);
         } catch (e) {
           debugPrint('فشل في جلب تفاصيل الباقة: $e');
         }
@@ -78,80 +84,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    log("Open Payment Screen");
-
-    // iOS guard: prevent external payment gateway from showing on iOS
     if (AppConstants.isReleasedValue) {
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(AppLocalKeys.createAccount.tr()),
-          centerTitle: true,
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          elevation: 1,
-        ),
-        body: Center(
-          child: Padding(
-            padding: EdgeInsets.all(32.w),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.check_circle_outline,
-                  size: 80.w,
-                  color: AppColors.newPrimaryColor,
-                ),
-                SizedBox(height: 24.h),
-                Text(
-                  AppLocalKeys.accountCreatedSuccessfully.tr(),
-                  style: TextStyle(
-                    fontSize: 22.sp,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 16.h),
-                Text(
-                  AppLocalKeys.contactAdminToActivate.tr(),
-                  style: TextStyle(
-                    fontSize: 16.sp,
-                    color: Colors.grey[600],
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 32.h),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50.h,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pushNamedAndRemoveUntil(
-                        context,
-                        Routes.login,
-                        (route) => false,
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.newPrimaryColor,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                    ),
-                    child: Text(
-                      'تسجيل الدخول',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+      return _buildReleasedModeGuard(context);
     }
 
     return BlocProvider(
@@ -176,6 +110,86 @@ class _PaymentScreenState extends State<PaymentScreen> {
     );
   }
 
+  Widget _buildReleasedModeGuard(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(AppLocalKeys.payment.tr()),
+        centerTitle: true,
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black,
+        elevation: 1,
+      ),
+      body: Center(
+        child: Padding(
+          padding: EdgeInsets.all(32.w),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.lock_outline_rounded,
+                size: 72.w,
+                color: AppColors.newPrimaryColor,
+              ),
+              SizedBox(height: 24.h),
+              Text(
+                safeTr(
+                  'pay.adminOnlySub',
+                  fallback: 'الاشتراك متاح عبر الإدارة فقط',
+                  context: context,
+                ),
+                style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 20.sp,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              SizedBox(height: 12.h),
+              Text(
+                AppLocalKeys.contactAdminToActivate.tr(),
+                style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 14.sp,
+                  color: Colors.grey[600],
+                ),
+                textAlign: TextAlign.center,
+              ),
+              SizedBox(height: 28.h),
+              SizedBox(
+                width: double.infinity,
+                height: 50.h,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      Routes.login,
+                      (route) => false,
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.newPrimaryColor,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                  ),
+                  child: Text(
+                    AppLocalKeys.login.tr(),
+                    style: TextStyle(
+                      fontFamily: 'Cairo',
+                      color: Colors.white,
+                      fontSize: 16.sp,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _handlePaymentStateChanges(BuildContext context, PaymentState state) {
     if (state is PaymentError) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -193,6 +207,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
         plan: state.plan,
       );
     } else if (state is PaymentFailed) {
+      _navigateToPaymentResult(
+        isSuccess: false,
+        message: state.message,
+        paymentData: state.paymentData,
+        plan: state.plan,
+      );
+    } else if (state is PaymentExpired) {
       _navigateToPaymentResult(
         isSuccess: false,
         message: state.message,
@@ -230,14 +251,26 @@ class _PaymentScreenState extends State<PaymentScreen> {
     PaymentData? paymentData,
     UserPlan? plan,
   }) {
+    if (_hasHandledPaymentResult) return;
     final UserPlan? effectivePlan = plan ?? _planData;
-    final String effectiveEmail = _userData?.email ?? '';
     if (effectivePlan == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لا توجد باقة لعرض نتيجة الدفع')),
+        SnackBar(
+          content: Text(
+            safeTr(
+              'pay.selectPlanFirst',
+              fallback: 'لا توجد باقة لعرض نتيجة الدفع',
+              context: context,
+            ),
+          ),
+        ),
       );
       return;
     }
+    _hasHandledPaymentResult = true;
+    final String effectiveEmail =
+        widget.pendingRegistration?.email ?? _userData?.email ?? '';
+
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -247,60 +280,89 @@ class _PaymentScreenState extends State<PaymentScreen> {
           paymentData: paymentData,
           plan: effectivePlan,
           userEmail: effectiveEmail,
+          pendingRegistration: widget.pendingRegistration,
+          existingUserId: widget.userId,
         ),
       ),
     );
   }
 
   void _createPaymentWithMethod(int paymentMethodId) {
-    log("_createPaymentWithMethod: $paymentMethodId");
     final effectivePlan = _planData;
-    // if (effectivePlan == null) {
-    //   // No plan available: navigate user to plans screen to select one
-    //   Navigator.pushNamed(context, Routes.subscriptionPlans);
-    //   return;
-    // }
-    final userId = widget.userId;
+    if (effectivePlan == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            safeTr(
+              'pay.selectPlanFirst',
+              fallback: 'يرجى اختيار الباقة أولاً',
+              context: context,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
 
-    debugPrint('إنشاء دفع بطريقة: $paymentMethodId');
-
-    // Resolve reliable customer data
-    Future<void> proceedWith(String name, String email) async {
+    if (widget.pendingRegistration != null) {
+      final pending = widget.pendingRegistration!;
+      final tempReference = 'pending_${DateTime.now().millisecondsSinceEpoch}';
       _paymentCubit.createPayment(
+        customerName: pending.displayName,
+        customerEmail: pending.email,
+        plan: effectivePlan,
+        userId: tempReference,
+        paymentMethodId: paymentMethodId,
+      );
+      return;
+    }
+
+    final userId = widget.userId!;
+    Future<void> proceedWith(String name, String email) async {
+      await _paymentCubit.createPayment(
         customerName: name,
         customerEmail: email,
-        plan: effectivePlan!,
+        plan: effectivePlan,
         userId: userId,
         paymentMethodId: paymentMethodId,
       );
     }
 
-    String name = _userData?.name ?? _userData?.userName ?? '';
-    String email = _userData?.email ?? '';
+    final name = _userData?.name ?? _userData?.userName ?? '';
+    final email = _userData?.email ?? '';
 
-    // If missing, try fetching user data once more
     if (name.isEmpty || email.isEmpty) {
       getIt<ApiService>().getLoggedUserData(userId).then((user) {
-        setState(() {
-          _userData = user;
-        });
+        if (!mounted) return;
+        setState(() => _userData = user);
         final fallbackName = user.name ?? user.userName ?? '';
         final fallbackEmail = user.email ?? '';
         if (fallbackName.isEmpty || fallbackEmail.isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                  'تعذر الحصول على بيانات العميل. يرجى المحاولة مرة أخرى.'),
+                safeTr(
+                  'pay.customerLoadError',
+                  fallback: 'تعذر الحصول على بيانات العميل. يرجى المحاولة مرة أخرى.',
+                  context: context,
+                ),
+              ),
             ),
           );
           return;
         }
         proceedWith(fallbackName, fallbackEmail);
       }).catchError((_) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content:
-                Text('تعذر الحصول على بيانات العميل. يرجى المحاولة مرة أخرى.'),
+          SnackBar(
+            content: Text(
+              safeTr(
+                'pay.customerLoadError',
+                fallback: 'تعذر الحصول على بيانات العميل. يرجى المحاولة مرة أخرى.',
+                context: context,
+              ),
+            ),
           ),
         );
       });
@@ -310,24 +372,27 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Widget _buildPaymentContent(BuildContext context, PaymentState state) {
-    log("_buildPaymentContent: $state");
     if (state is PaymentLoading || state is PaymentVerifying) {
-      return _buildLoadingWidget();
-    } else if (state is PaymentCreated) {
-      return _buildPaymentWebView(state.paymentData);
-    } else if (state is PaymentMethodsLoading) {
+      return _buildLoadingWidget(
+        isVerifying: state is PaymentVerifying,
+      );
+    }
+    if (state is PaymentCreated) {
+      return _buildPaymentWebView(state.paymentData, state);
+    }
+    if (state is PaymentMethodsLoading) {
       return const Center(child: CircularProgressIndicator());
-    } else if (state is PaymentMethodsLoaded) {
+    }
+    if (state is PaymentMethodsLoaded) {
       return PaymentMethodsList(
         methods: state.paymentMethods,
         onSelect: (m) => _createPaymentWithMethod(m.id),
       );
-    } else {
-      return _buildInitialScreen();
     }
+    return _buildInitialScreen();
   }
 
-  Widget _buildLoadingWidget() {
+  Widget _buildLoadingWidget({bool isVerifying = false}) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -335,8 +400,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
           const CircularProgressIndicator(),
           SizedBox(height: 16.h),
           Text(
-            'جاري معالجة الدفع...',
+            isVerifying
+                ? safeTr('pay.verifyingInvoice',
+                    fallback: 'جاري التحقق من سداد الفاتورة...', context: context)
+                : safeTr('pay.processingPayment',
+                    fallback: 'جاري معالجة الدفع...', context: context),
             style: TextStyle(
+              fontFamily: 'Cairo',
               fontSize: 16.sp,
               fontWeight: FontWeight.w600,
             ),
@@ -348,16 +418,22 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   Widget _buildInitialScreen() {
     final UserPlan? effectivePlan = _planData;
-    final String name = _userData?.name ?? _userData?.userName ?? '';
-    final String email = _userData?.email ?? '';
+    final String name = widget.pendingRegistration?.displayName ??
+        _userData?.name ??
+        _userData?.userName ??
+        '';
+    final String email =
+        widget.pendingRegistration?.email ?? _userData?.email ?? '';
+
     return SingleChildScrollView(
       padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 32.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'مراجعة الطلب',
+            safeTr('pay.reviewOrder', fallback: 'مراجعة الطلب', context: context),
             style: TextStyle(
+              fontFamily: 'Cairo',
               fontSize: 22.sp,
               fontWeight: FontWeight.bold,
               color: Colors.grey.shade800,
@@ -365,20 +441,25 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ),
           SizedBox(height: 8.h),
           Text(
-            'يرجى مراجعة تفاصيل الاشتراك قبل المتابعة للدفع',
+            safeTr(
+              'pay.completePaymentNote',
+              fallback: 'يرجى إتمام الدفع لتفعيل حسابك واشتراكك فوراً',
+              context: context,
+            ),
             style: TextStyle(
+              fontFamily: 'Cairo',
               fontSize: 14.sp,
               color: Colors.grey.shade600,
             ),
           ),
-          SizedBox(height: 32.h),
+          SizedBox(height: 28.h),
           if (effectivePlan != null) PlanDetailsCard(plan: effectivePlan),
-          SizedBox(height: 24.h),
+          SizedBox(height: 20.h),
           CustomerInfoCard(
             customerName: name,
             customerEmail: email,
           ),
-          SizedBox(height: 48.h),
+          SizedBox(height: 40.h),
           _buildPaymentButton(),
         ],
       ),
@@ -386,190 +467,158 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Widget _buildPaymentButton() {
-    if (AppConstants.isReleasedValue) {
-      return Container(
+    return Container(
+      decoration: BoxDecoration(
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.newPrimaryColor.withValues(alpha: 0.3),
+            blurRadius: 20,
+            spreadRadius: 2,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: SizedBox(
         width: double.infinity,
-        padding: EdgeInsets.symmetric(vertical: 16.h),
-        decoration: BoxDecoration(
-          color: Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(16.r),
-          border: Border.all(color: Colors.grey.shade300),
-        ),
-        child: Center(
-          child: Text(
-            'الاشتراك متاح عبر الإدارة فقط',
-            style: TextStyle(
-              color: Colors.grey.shade600,
-              fontSize: 16.sp,
-              fontWeight: FontWeight.bold,
+        height: 56.h,
+        child: ElevatedButton(
+          onPressed: () => _paymentCubit.getPaymentMethods(),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.newPrimaryColor,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16.r),
             ),
           ),
-        ),
-      );
-    }
-    return Column(
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.newPrimaryColor.withValues(alpha: 0.3),
-                blurRadius: 20,
-                spreadRadius: 2,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: SizedBox(
-            width: double.infinity,
-            height: 56.h,
-            child: ElevatedButton(
-              onPressed: () {
-                debugPrint('=== تم النقر على زر الدفع ===');
-                _paymentCubit.getPaymentMethods();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.newPrimaryColor,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16.r),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                safeTr(
+                  'pay.chooseMethod',
+                  fallback: 'اختيار طريقة الدفع',
+                  context: context,
+                ),
+                style: TextStyle(
+                  fontFamily: 'Cairo',
+                  color: Colors.white,
+                  fontSize: 17.sp,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'اختيار طريقة الدفع',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18.sp,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(width: 12.w),
-                  Icon(
-                    Icons.payment,
-                    color: Colors.white,
-                    size: 24.sp,
-                  ),
-                ],
-              ),
-            ),
+              SizedBox(width: 12.w),
+              Icon(Icons.payment, color: Colors.white, size: 24.sp),
+            ],
           ),
         ),
-        // تم إخفاء زر التخطي للمطورين حالياً بناءً على طلب المستخدم
-        /*
-        SizedBox(height: 16.h),
-        SizedBox(
-          width: double.infinity,
-          height: 56.h,
-          child: ElevatedButton(
-            onPressed: () { ... },
-            child: Text('تخطي الدفع (للتجربة مجاناً)'),
-          ),
-        ),
-        */
-      ],
+      ),
     );
   }
 
-  Widget _buildPaymentWebView(PaymentData paymentData) {
-    log("Redirect to url:  ${paymentData.redirectTo}");
+  Widget _buildPaymentWebView(PaymentData paymentData, PaymentState state) {
+    log('Redirect to url: ${paymentData.redirectTo}');
     if (paymentData.redirectTo == null || paymentData.redirectTo!.isEmpty) {
-      return _buildPaymentInstructions(paymentData);
+      return _buildPaymentInstructions(paymentData, state);
     }
 
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageStarted: (String url) {
-            debugPrint('WebView بدأ تحميل: $url');
-          },
           onPageFinished: (String url) {
-            debugPrint('WebView انتهى من تحميل: $url');
+            if (_hasHandledPaymentResult || !mounted) return;
             final lowerUrl = url.toLowerCase();
 
-            // فحص مبسط للـ URLs بناءً على الاتفاق مع Fawaterk
             if (lowerUrl.contains('success')) {
-              debugPrint('تم اكتشاف نجاح الدفع: $url');
               Future.delayed(const Duration(seconds: 1), () {
+                if (!mounted) return;
                 _navigateToPaymentResult(
                   isSuccess: true,
-                  message: 'تم الدفع بنجاح!',
+                  message: safeTr(
+                    'pay.paymentSuccessShort',
+                    fallback: 'تم الدفع بنجاح!',
+                    context: context,
+                  ),
                   paymentData: paymentData,
                   plan: _planData,
                 );
               });
             } else if (lowerUrl.contains('fail') ||
                 lowerUrl.contains('error')) {
-              debugPrint('تم اكتشاف فشل الدفع: $url');
               _navigateToPaymentResult(
                 isSuccess: false,
-                message: 'فشلت عملية الدفع',
+                message: safeTr(
+                  'pay.paymentFailedShort',
+                  fallback: 'فشلت عملية الدفع',
+                  context: context,
+                ),
                 paymentData: paymentData,
                 plan: _planData,
               );
             } else if (lowerUrl.contains('cancel')) {
-              debugPrint('تم إلغاء الدفع: $url');
               _navigateToPaymentResult(
                 isSuccess: false,
-                message: 'تم إلغاء عملية الدفع',
+                message: safeTr(
+                  'pay.paymentCancelled',
+                  fallback: 'تم إلغاء عملية الدفع',
+                  context: context,
+                ),
                 paymentData: paymentData,
                 plan: _planData,
               );
-            } else if (lowerUrl.contains('pending')) {
-              debugPrint('الدفع قيد المعالجة: $url');
-              // لا نفعل شيء - نتركه للمستخدم ليقرر
             }
           },
           onWebResourceError: (WebResourceError error) {
-            debugPrint('خطأ في WebView: ${error.description}');
-            // لا نحاول التحقق من API - فقط نظهر رسالة خطأ
+            if (!mounted || error.isForMainFrame != true) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: const Text('حدث خطأ في تحميل صفحة الدفع'),
-                backgroundColor: Colors.orange,
-                action: SnackBarAction(
-                  label: 'إعادة المحاولة',
-                  onPressed: () {
-                    // controller.reload();
-                  },
+                content: Text(
+                  safeTr(
+                    'pay.webviewError',
+                    fallback: 'حدث خطأ في تحميل صفحة الدفع',
+                    context: context,
+                  ),
                 ),
+                backgroundColor: Colors.orange,
               ),
             );
           },
         ),
       );
 
-    log("Redirect to url:  ${paymentData.redirectTo}");
-    // تحميل الرابط
     controller.loadRequest(Uri.parse(paymentData.redirectTo!));
     return WebViewWidget(controller: controller);
   }
 
-  Widget _buildPaymentInstructions(PaymentData paymentData) {
+  Widget _buildPaymentInstructions(
+    PaymentData paymentData,
+    PaymentState state,
+  ) {
+    final bool isVerifying = state is PaymentVerifying;
     return SingleChildScrollView(
       padding: EdgeInsets.all(16.w),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            Icons.info_outline,
+            Icons.receipt_long_rounded,
             size: 64.w,
             color: AppColors.newPrimaryColor,
           ),
-          SizedBox(height: 24.h),
+          SizedBox(height: 20.h),
           Text(
-            'تعليمات الدفع',
+            safeTr(
+              'pay.paymentInstructions',
+              fallback: 'تعليمات الدفع',
+              context: context,
+            ),
             style: TextStyle(
+              fontFamily: 'Cairo',
               fontSize: 20.sp,
               fontWeight: FontWeight.bold,
             ),
           ),
           SizedBox(height: 16.h),
-
-          // معلومات الفاتورة
           Container(
             padding: EdgeInsets.all(16.w),
             decoration: BoxDecoration(
@@ -580,138 +629,108 @@ class _PaymentScreenState extends State<PaymentScreen> {
             child: Column(
               children: [
                 InfoRow(
-                    label: 'رقم الفاتورة:',
-                    value: paymentData.invoiceId.toString()),
+                  label: safeTr('pay.invoiceNumberLabel',
+                      fallback: 'رقم الفاتورة:', context: context),
+                  value: paymentData.invoiceId.toString(),
+                ),
                 InfoRow(
-                    label: 'المبلغ:',
-                    value: '${paymentData.amount} ${paymentData.currency}'),
+                  label: safeTr('pay.amountLabel',
+                      fallback: 'المبلغ:', context: context),
+                  value: '${paymentData.amount} ${paymentData.currency}',
+                ),
                 if (paymentData.expireDate != null)
-                  InfoRow(label: 'تنتهي في:', value: paymentData.expireDate!),
+                  InfoRow(
+                    label: safeTr('pay.expiresAtLabel',
+                        fallback: 'تنتهي في:', context: context),
+                    value: paymentData.expireDate!,
+                  ),
               ],
             ),
           ),
-
           SizedBox(height: 16.h),
-
-          // تعليمات خاصة بكل طريقة دفع
           if (paymentData.fawryCode != null)
             _buildFawryInstructions(paymentData),
-
-          SizedBox(height: 32.h),
-
-          // أزرار التحكم للمستخدم
-          Column(
-            children: [
-              Container(
-                padding: EdgeInsets.all(12.w),
-                decoration: BoxDecoration(
-                  color: Colors.blue[50],
-                  borderRadius: BorderRadius.circular(8.r),
-                  border: Border.all(color: Colors.blue[200]!),
-                ),
-                child: Text(
-                  'بعد إكمال الدفع، اختر النتيجة المناسبة:',
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    color: Colors.blue[700],
-                    fontWeight: FontWeight.w500,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+          SizedBox(height: 28.h),
+          Container(
+            padding: EdgeInsets.all(12.w),
+            decoration: BoxDecoration(
+              color: Colors.blue[50],
+              borderRadius: BorderRadius.circular(8.r),
+              border: Border.all(color: Colors.blue[200]!),
+            ),
+            child: Text(
+              safeTr(
+                'pay.afterFawryHint',
+                fallback:
+                    'بعد سداد الفاتورة، اضغط على زر التحقق لتأكيد الدفع وتفعيل حسابك تلقائياً:',
+                context: context,
               ),
-              SizedBox(height: 16.h),
-
-              // زر النجاح
-              SizedBox(
-                width: double.infinity,
-                height: 50.h,
-                child: ElevatedButton(
-                  onPressed: () {
-                    _navigateToPaymentResult(
-                      isSuccess: true,
-                      message: 'تم الدفع بنجاح!',
-                      paymentData: paymentData,
-                      plan: _planData,
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.check_circle, size: 20.w),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'تم الدفع بنجاح',
-                        style: TextStyle(
-                          fontSize: 16.sp,
-                          fontWeight: FontWeight.bold,
-                        ),
+              style: TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: 13.sp,
+                color: Colors.blue[800],
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          SizedBox(height: 16.h),
+          SizedBox(
+            width: double.infinity,
+            height: 52.h,
+            child: ElevatedButton.icon(
+              onPressed: isVerifying
+                  ? null
+                  : () => _paymentCubit.verifyManualPaymentStatus(
+                        paymentData.invoiceId.toString(),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-
-              SizedBox(height: 12.h),
-
-              // زر الفشل
-              SizedBox(
-                width: double.infinity,
-                height: 50.h,
-                child: ElevatedButton(
-                  onPressed: () {
-                    _navigateToPaymentResult(
-                      isSuccess: false,
-                      message: 'فشل في عملية الدفع',
-                      paymentData: paymentData,
-                      plan: _planData,
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.error, size: 20.w),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'فشل الدفع',
-                        style: TextStyle(
-                          fontSize: 16.sp,
-                          fontWeight: FontWeight.bold,
-                        ),
+              icon: isVerifying
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
                       ),
-                    ],
-                  ),
+                    )
+                  : const Icon(Icons.verified_rounded),
+              label: Text(
+                isVerifying
+                    ? safeTr('pay.verifyingShort',
+                        fallback: 'جاري التحقق...', context: context)
+                    : safeTr('pay.verifyPaymentBtn',
+                        fallback: 'التحقق من حالة الدفع', context: context),
+                style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-
-              SizedBox(height: 12.h),
-
-              // زر الإلغاء
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(
-                  'إلغاء العملية والعودة',
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.w500,
-                  ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.newPrimaryColor,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12.r),
                 ),
               ),
-            ],
+            ),
+          ),
+          SizedBox(height: 12.h),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              safeTr(
+                'pay.cancelAndBack',
+                fallback: 'إلغاء العملية والعودة',
+                context: context,
+              ),
+              style: TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: 14.sp,
+                color: Colors.grey[600],
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
         ],
       ),
@@ -722,35 +741,38 @@ class _PaymentScreenState extends State<PaymentScreen> {
     return Column(
       children: [
         Text(
-          'توجه إلى أقرب نقطة فوري واستخدم الكود التالي:',
+          safeTr(
+            'pay.fawryPointHint',
+            fallback: 'توجه إلى أقرب نقطة فوري واستخدم الكود التالي:',
+            context: context,
+          ),
           style: TextStyle(
-            fontSize: 16.sp,
+            fontFamily: 'Cairo',
+            fontSize: 15.sp,
             fontWeight: FontWeight.bold,
             color: Colors.grey.shade800,
           ),
           textAlign: TextAlign.center,
         ),
-        SizedBox(height: 16.h),
+        SizedBox(height: 14.h),
         Container(
           width: double.infinity,
-          padding: EdgeInsets.symmetric(vertical: 24.h, horizontal: 16.w),
+          padding: EdgeInsets.symmetric(vertical: 22.h, horizontal: 16.w),
           decoration: BoxDecoration(
             color: Colors.amber.shade50,
             border: Border.all(color: Colors.amber.shade400, width: 2),
             borderRadius: BorderRadius.circular(16.r),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.amber.withValues(alpha: 0.1),
-                blurRadius: 10,
-                spreadRadius: 2,
-              )
-            ],
           ),
           child: Column(
             children: [
               Text(
-                'كود الدفع (Fawry)',
+                safeTr(
+                  'pay.fawryCodeTitle',
+                  fallback: 'كود الدفع (Fawry)',
+                  context: context,
+                ),
                 style: TextStyle(
+                  fontFamily: 'Cairo',
                   fontSize: 14.sp,
                   color: Colors.amber.shade800,
                   fontWeight: FontWeight.w600,
@@ -769,26 +791,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ],
           ),
         ),
-        if (paymentData.expireDate != null)
-          Padding(
-            padding: EdgeInsets.only(top: 16.h),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.timer_outlined,
-                    color: Colors.redAccent, size: 20.sp),
-                SizedBox(width: 8.w),
-                Text(
-                  'ينتهي في: ${paymentData.expireDate}',
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    color: Colors.redAccent,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }

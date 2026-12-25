@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:team_ar/features/home/admin/data/trainee_model.dart';
 import 'package:team_ar/features/home/admin/logic/trainees_cubit.dart';
 import 'package:team_ar/features/home/admin/logic/trainees_state.dart';
 import '../../../core/routing/routes.dart';
@@ -42,8 +43,9 @@ class _SubscribedUsersSectionState extends State<SubscribedUsersSection> {
                 const Spacer(),
                 InkWell(
                   onTap: () {
-                    final trainees =
-                        state is TraineeSuccess ? state.trainees : [];
+                    final List<TraineeModel> trainees = state is TraineeSuccess
+                        ? state.trainees
+                        : const <TraineeModel>[];
                     Navigator.pushNamed(context, Routes.adminTraineesScreen,
                         arguments: trainees);
                   },

@@ -1,18 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'package:flutter/cupertino.dart';
 import 'package:team_ar/core/network/api_result.dart';
 import 'package:team_ar/core/network/dio_factory.dart';
+import 'package:team_ar/core/network/session_auto_refresh_service.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/auth/login/model/login_request_body.dart';
 import 'package:team_ar/features/auth/login/repos/login_repository.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/features/home/admin/data/trainee_model.dart';
+import 'package:team_ar/features/home/admin/repos/trainees_repository.dart';
 import '../model/login_response.dart';
 import 'login_state.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_service.dart';
 import 'package:team_ar/core/services/background_task_service.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 import 'package:team_ar/features/notification/services/push_notifications_services.dart';
 import 'package:team_ar/features/chat/services/supabase_chat_service.dart';
 
@@ -22,11 +28,33 @@ class LoginCubit extends Cubit<LoginState> {
   TextEditingController emailController = TextEditingController();
   TextEditingController passwordController = TextEditingController();
   GlobalKey<FormState> formKey = GlobalKey<FormState>();
+  LoginRequestBody? _lastRequest;
+  bool _prewarmed = false;
+
+  /// Silently warms up DNS, TLS, and IIS AppPool while the user enters
+  /// credentials so the first Login tap does not absorb cold-start latency.
+  Future<void> prewarmServer() async {
+    if (_prewarmed || isClosed || !getIt.isRegistered<ApiService>()) return;
+    _prewarmed = true;
+    try {
+      await getIt<ApiService>().isReleased().timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Silent warm-up only.
+    }
+  }
+
+  /// Retries the most recent login attempt after a transient network timeout.
+  void retryLastLogin() {
+    if (isClosed || state is LoginLoading || _lastRequest == null) return;
+    emitLoginStates(_lastRequest!);
+  }
 
   void emitLoginStates(LoginRequestBody loginRequestBody) async {
+    _lastRequest = loginRequestBody;
     emit(const LoginState.loginLoading());
 
     final ApiResult result = await _loginRepo.login(loginRequestBody);
+    if (isClosed) return;
     result.when(
       success: (data) async {
         final loginResponse = data as LoginResponse;
@@ -49,6 +77,11 @@ class LoginCubit extends Cubit<LoginState> {
         if (isTrainerRole) {
           final bool isIncomplete = (loginResponse.isDataCompleted == false);
           await saveUserData(loginResponse, isRealAdmin: false);
+          await SessionAutoRefreshService.saveCredentials(
+            email: loginRequestBody.email,
+            password: loginRequestBody.password,
+          );
+          if (isClosed) return;
           if (isIncomplete) {
             emit(LoginState.navigateToCompleteData(loginResponse));
           } else {
@@ -65,6 +98,11 @@ class LoginCubit extends Cubit<LoginState> {
         // -------------------------------------------------------------
         if (isAdminRole) {
           await saveUserData(loginResponse, isRealAdmin: true);
+          await SessionAutoRefreshService.saveCredentials(
+            email: loginRequestBody.email,
+            password: loginRequestBody.password,
+          );
+          if (isClosed) return;
           emit(LoginState.loginSuccess(loginResponse));
           return;
         }
@@ -73,56 +111,60 @@ class LoginCubit extends Cubit<LoginState> {
         // CASE 3: TRAINEE (either role="Trainee" or self-registered admin role)
         // -------------------------------------------------------------
         bool isUnpaid = (loginResponse.isPaid == false);
+        TraineeModel? fetchedUser;
+        final userId = loginResponse.id;
 
-        if (loginResponse.id != null) {
+        if (!isUnpaid && userId != null && userId.isNotEmpty) {
           try {
             final api = getIt<ApiService>();
-            final user = await api.getLoggedUserData(loginResponse.id!);
+            fetchedUser = await api.getLoggedUserData(userId);
+            await TraineesRepository(api).saveLoggedUserCache(
+              userId,
+              fetchedUser,
+            );
+            if (isClosed) return;
 
-            if (loginResponse.isPaid == false ||
-                user.endPackage == null ||
-                user.remindDays == null ||
-                user.remindDays! <= 0) {
+            final end = fetchedUser.endPackage;
+            final hasNoDays = fetchedUser.remindDays != null &&
+                fetchedUser.remindDays! <= 0;
+
+            if (end == null) {
               isUnpaid = true;
+            } else if (end.isBefore(DateTime.now()) && hasNoDays) {
+              log("User package expired -> navigate to subscription expired");
+              emit(LoginState.navigateToSubscriptionExpired(loginResponse));
+              return;
+            } else if (end.isBefore(DateTime.now())) {
+              log("User package end date passed -> navigate to subscription expired");
+              emit(LoginState.navigateToSubscriptionExpired(loginResponse));
+              return;
             }
           } catch (e) {
-            log("Failed to verify user payment status: $e");
+            // Do not falsely lock out a paid trainee on transient network/server errors.
+            log("Failed to verify user package details during login: $e");
           }
         }
 
         // If user hasn't paid: let UI redirect to plans/payment (do NOT save session yet)
         if (isUnpaid) {
           log("User is not paid -> UI will navigate to plans");
+          if (isClosed) return;
           emit(LoginState.loginSuccess(loginResponse));
           return;
         }
 
-        // If paid, check package expiry BEFORE saving (endPackage <= today)
-        try {
-          final userId = loginResponse.id;
-          if (userId != null && userId.isNotEmpty) {
-            final api = getIt<ApiService>();
-            final user = await api.getLoggedUserData(userId);
-            final end = user.endPackage;
-            final expired =
-                (end == null) || end.difference(DateTime.now()).inDays < 1;
-            if (expired) {
-              log("User package expired -> navigate to subscription expired (no save)");
-              emit(LoginState.navigateToSubscriptionExpired(loginResponse));
-              return;
-            }
-          }
-        } catch (e) {
-          log("Failed to verify subscription expiry: $e");
-          emit(LoginState.navigateToSubscriptionExpired(loginResponse));
-          return;
-        }
-
-        // Valid paid trainee: Save session and navigate to home
+        // Valid paid trainee: Save session, credentials, and navigate to home
         await saveUserData(loginResponse, isRealAdmin: false);
+        await SessionAutoRefreshService.saveCredentials(
+          email: loginRequestBody.email,
+          password: loginRequestBody.password,
+        );
+        if (isClosed) return;
         emit(LoginState.loginSuccess(loginResponse));
       },
-      failure: (apiErrorModel) => emit(LoginState.loginFailure(apiErrorModel)),
+      failure: (apiErrorModel) {
+        if (!isClosed) emit(LoginState.loginFailure(apiErrorModel));
+      },
     );
   }
 
@@ -159,6 +201,15 @@ class LoginCubit extends Cubit<LoginState> {
         AppConstants.userId,
         idToSave,
       );
+      AiFeatureFlagsService.instance.setCurrentUserId(idToSave);
+      unawaited(
+        AiFeatureFlagsService.instance.refreshIfNeeded(
+          force: true,
+          userId: idToSave,
+        ),
+      );
+    } else {
+      await AiFeatureFlagsService.instance.resetOnLogout();
     }
     await SharedPreferencesHelper.setData(
       'is_real_admin',
@@ -199,7 +250,10 @@ class LoginCubit extends Cubit<LoginState> {
         
         if (trainerId != null && trainerId.isNotEmpty) {
           await SharedPreferencesHelper.setString(AppConstants.trainerId, trainerId);
-          await SharedPreferencesHelper.setString(AppConstants.trainerName, 'المدرب');
+          await SharedPreferencesHelper.setString(
+            AppConstants.trainerName,
+            safeTr('common.coach', fallback: 'المدرب'),
+          );
           await SharedPreferencesHelper.setString(AppConstants.trainerEmail, '');
           log('Trainer info saved from Supabase: id=$trainerId');
         } else {
@@ -210,7 +264,10 @@ class LoginCubit extends Cubit<LoginState> {
             final trainer = contacts.first;
             if (trainer.id != null) {
               await SharedPreferencesHelper.setString(AppConstants.trainerId, trainer.id!);
-              await SharedPreferencesHelper.setString(AppConstants.trainerName, trainer.userName ?? 'المدرب');
+              await SharedPreferencesHelper.setString(
+                AppConstants.trainerName,
+                trainer.userName ?? safeTr('common.coach', fallback: 'المدرب'),
+              );
               await SharedPreferencesHelper.setString(AppConstants.trainerEmail, trainer.email ?? '');
               log('Trainer info saved from REST API: id=${trainer.id}, name=${trainer.userName}');
             }

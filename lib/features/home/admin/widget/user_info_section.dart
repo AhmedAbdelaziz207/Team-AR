@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/routing/routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/app_local_keys.dart';
+import '../data/trainee_model.dart';
 import '../logic/trainees_cubit.dart';
 import '../logic/trainees_state.dart';
 
@@ -16,9 +17,9 @@ class UserInfoSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<TraineeCubit, TraineeState>(
       builder: (context, state) {
-        final trainees = state.maybeWhen(
+        final List<TraineeModel> trainees = state.maybeWhen(
           success: (list) => list,
-          orElse: () => [],
+          orElse: () => const <TraineeModel>[],
         );
 
         return Padding(
@@ -48,21 +49,17 @@ class UserInfoSection extends StatelessWidget {
               ),
               const Spacer(),
               GestureDetector(
-                onTap: trainees.isEmpty
-                    ? null
-                    : () {
-                        Navigator.pushNamed(
-                          context,
-                          Routes.adminTraineesScreen,
-                          arguments: trainees,
-                        );
-                      },
+                onTap: () {
+                  Navigator.pushNamed(
+                    context,
+                    Routes.adminTraineesScreen,
+                    arguments: trainees,
+                  );
+                },
                 child: Text(
                   AppLocalKeys.seeDetails.tr(),
                   style: TextStyle(
-                    color: trainees.isEmpty
-                        ? AppColors.grey
-                        : AppColors.primaryColor,
+                    color: AppColors.primaryColor,
                     fontWeight: FontWeight.w600,
                     fontSize: 13.sp,
                   ),

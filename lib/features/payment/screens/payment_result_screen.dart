@@ -1,16 +1,19 @@
 import 'dart:developer';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:team_ar/core/utils/app_local_keys.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:team_ar/core/routing/routes.dart';
-import 'package:team_ar/core/theme/app_colors.dart';
-import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_service.dart';
+import 'package:team_ar/core/network/session_auto_refresh_service.dart';
+import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/core/routing/routes.dart';
+import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
+import 'package:team_ar/features/auth/register/repos/register_repository.dart';
 import 'package:team_ar/features/payment/model/payment_model.dart';
+import 'package:team_ar/features/payment/model/pending_registration_data.dart';
 import 'package:team_ar/features/plans_screen/model/user_plan.dart';
 
 class PaymentResultScreen extends StatefulWidget {
@@ -22,6 +25,8 @@ class PaymentResultScreen extends StatefulWidget {
   final bool shouldCreateAccount;
   final Map<String, dynamic>? tempUserData;
   final String? customerPassword;
+  final PendingRegistrationData? pendingRegistration;
+  final String? existingUserId;
 
   const PaymentResultScreen({
     super.key,
@@ -33,6 +38,8 @@ class PaymentResultScreen extends StatefulWidget {
     this.shouldCreateAccount = false,
     this.tempUserData,
     this.customerPassword,
+    this.pendingRegistration,
+    this.existingUserId,
   });
 
   @override
@@ -41,13 +48,16 @@ class PaymentResultScreen extends StatefulWidget {
 
 class _PaymentResultScreenState extends State<PaymentResultScreen>
     with TickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _fadeAnimation;
+  late final AnimationController _animationController;
+  late final Animation<double> _scaleAnimation;
+  late final Animation<double> _fadeAnimation;
 
-  final bool _isCreatingAccount = false;
-  final bool _accountCreated = false;
+  bool _isCreatingAccount = false;
+  bool _accountCreated = false;
   String? _accountCreationError;
+
+  bool get _isNewAccountFlow =>
+      widget.pendingRegistration != null || widget.shouldCreateAccount;
 
   @override
   void initState() {
@@ -67,33 +77,97 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
 
     _animationController.forward();
 
-    // إنشاء الحساب إذا كان الدفع ناجحاً ومطلوب إنشاء حساب
-    if (widget.isSuccess && widget.shouldCreateAccount) {
-    } else if (widget.isSuccess) {
-      _saveWelcomeMessage();
+    if (widget.isSuccess) {
+      _processPostPaymentActivation();
     }
+  }
+
+  Future<void> _processPostPaymentActivation() async {
+    final pending = widget.pendingRegistration;
+    if (pending != null) {
+      setState(() {
+        _isCreatingAccount = true;
+        _accountCreationError = null;
+      });
+
+      final repo = RegisterRepository(getIt<ApiService>());
+      final result = await repo.registerUser(pending.toRegisterAdminRequest());
+      if (!mounted) return;
+
+      await result.when(
+        success: (regResponse) async {
+          final createdUserId = regResponse.id ?? '';
+          if (createdUserId.isNotEmpty) {
+            final payRes = await repo.updateUserPayment(createdUserId);
+            final failedPay = payRes.when(
+              success: (_) => false,
+              failure: (_) => true,
+            );
+            if (failedPay) {
+              // Single retry on transient error to ensure server marks account paid.
+              await repo.updateUserPayment(createdUserId);
+            }
+            await SharedPreferencesHelper.setString(
+              AppConstants.userId,
+              createdUserId,
+            );
+          }
+
+          await SessionAutoRefreshService.saveCredentials(
+            email: pending.email,
+            password: pending.password,
+          );
+          await _saveWelcomeMessage();
+
+          if (!mounted) return;
+          setState(() {
+            _isCreatingAccount = false;
+            _accountCreated = true;
+          });
+        },
+        failure: (error) async {
+          if (!mounted) return;
+          setState(() {
+            _isCreatingAccount = false;
+            _accountCreationError = error.getErrorsMessage() ??
+                safeTr(
+                  'pay.paidButAccountFailed',
+                  fallback:
+                      'تم الدفع بنجاح ولكن تعذر إنشاء الحساب، يرجى المحاولة مرة أخرى.',
+                );
+          });
+        },
+      );
+      return;
+    }
+
+    await _saveWelcomeMessage();
+    await _updateExistingUserPaymentStatus();
   }
 
   Future<void> _saveWelcomeMessage() async {
     await SharedPreferencesHelper.setString(
       'welcome_message',
-      'مرحباً بك! تم تفعيل اشتراكك في ${widget.plan.name} بنجاح',
+      safeTr(
+        'pay.welcomePlanActivated',
+        fallback: 'مرحباً بك! تم تفعيل اشتراكك في ${widget.plan.name} بنجاح',
+        args: [widget.plan.name ?? ''],
+      ),
     );
   }
 
-  Future<void> _updateUserPaymentStatus() async {
+  Future<void> _updateExistingUserPaymentStatus() async {
     try {
-      final String? userId =
+      final String? userId = widget.existingUserId ??
           await SharedPreferencesHelper.getString(AppConstants.userId);
-      log("Update user payment status $userId");
-      if (userId == null || userId.isEmpty) {
-        return;
-      }
+      if (userId == null || userId.isEmpty) return;
 
-      final api = getIt<ApiService>();
-      await api.updateUserPayment(userId);
+      log('Updating user payment status for $userId');
+      await getIt<ApiService>().updateUserPayment(userId);
       await SharedPreferencesHelper.setData(
-          'has_completed_payment_$userId', true);
+        'has_completed_payment_$userId',
+        true,
+      );
     } catch (e) {
       debugPrint('Failed to update user payment status: $e');
     }
@@ -107,14 +181,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
 
   @override
   Widget build(BuildContext context) {
-    return WillPopScope(
-      onWillPop: () async => false,
+    return PopScope(
+      canPop: false,
       child: Scaffold(
         backgroundColor: Colors.white,
         body: SafeArea(
           child: Column(
             children: [
-              // شريط علوي بسيط
               Padding(
                 padding: EdgeInsets.all(24.w),
                 child: Row(
@@ -131,16 +204,12 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                   ],
                 ),
               ),
-
-              // المحتوى القابل للتمرير
               Expanded(
                 child: SingleChildScrollView(
                   padding: EdgeInsets.symmetric(horizontal: 24.w),
                   child: Column(
                     children: [
-                      SizedBox(height: 40.h), // مساحة في الأعلى
-
-                      // أيقونة النتيجة المتحركة
+                      SizedBox(height: 40.h),
                       AnimatedBuilder(
                         animation: _animationController,
                         builder: (context, child) {
@@ -150,43 +219,30 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                           );
                         },
                       ),
-
                       SizedBox(height: 32.h),
-
-                      // عنوان النتيجة
                       FadeTransition(
                         opacity: _fadeAnimation,
-                        child: _buildResultTitle(context),
+                        child: _buildResultTitle(),
                       ),
-
                       SizedBox(height: 16.h),
-
-                      // رسالة النتيجة
                       FadeTransition(
                         opacity: _fadeAnimation,
-                        child: _buildResultMessage(context),
+                        child: _buildResultMessage(),
                       ),
-
-                      // معلومات إنشاء الحساب
-                      if (widget.isSuccess && widget.shouldCreateAccount)
+                      if (widget.isSuccess && _isNewAccountFlow)
                         _buildAccountCreationStatus(),
-
-                      // تفاصيل الدفع في حالة النجاح
                       if (widget.isSuccess && widget.paymentData != null) ...[
                         SizedBox(height: 32.h),
                         FadeTransition(
                           opacity: _fadeAnimation,
-                          child: _buildPaymentDetails(context),
+                          child: _buildPaymentDetails(),
                         ),
                       ],
-
-                      SizedBox(height: 40.h), // مساحة في الأسفل
+                      SizedBox(height: 40.h),
                     ],
                   ),
                 ),
               ),
-
-              // أزرار الإجراءات - ثابتة في الأسفل
               Container(
                 padding: EdgeInsets.all(24.w),
                 child: FadeTransition(
@@ -207,23 +263,23 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     Color backgroundColor;
 
     if (widget.isSuccess) {
-      if (widget.shouldCreateAccount && _isCreatingAccount) {
+      if (_isNewAccountFlow && _isCreatingAccount) {
         iconColor = Colors.orange;
         iconData = Icons.hourglass_empty;
-        backgroundColor = Colors.orange.withOpacity(0.1);
-      } else if (widget.shouldCreateAccount && _accountCreationError != null) {
+        backgroundColor = Colors.orange.withValues(alpha: 0.1);
+      } else if (_isNewAccountFlow && _accountCreationError != null) {
         iconColor = Colors.red;
         iconData = Icons.error;
-        backgroundColor = Colors.red.withOpacity(0.1);
+        backgroundColor = Colors.red.withValues(alpha: 0.1);
       } else {
         iconColor = Colors.green;
         iconData = Icons.check_circle;
-        backgroundColor = Colors.green.withOpacity(0.1);
+        backgroundColor = Colors.green.withValues(alpha: 0.1);
       }
     } else {
       iconColor = Colors.red;
       iconData = Icons.error;
-      backgroundColor = Colors.red.withOpacity(0.1);
+      backgroundColor = Colors.red.withValues(alpha: 0.1);
     }
 
     return Container(
@@ -235,27 +291,28 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         border: Border.all(color: iconColor, width: 2),
       ),
       child: _isCreatingAccount
-          ? CircularProgressIndicator(color: iconColor)
+          ? Padding(
+              padding: EdgeInsets.all(32.w),
+              child: CircularProgressIndicator(color: iconColor),
+            )
           : Icon(iconData, size: 60.w, color: iconColor),
     );
   }
 
-  Widget _buildResultTitle(BuildContext context) {
+  Widget _buildResultTitle() {
     String title;
     Color titleColor;
 
     if (widget.isSuccess) {
-      if (widget.shouldCreateAccount && _isCreatingAccount) {
+      if (_isNewAccountFlow && _isCreatingAccount) {
         title = AppLocalKeys.creatingAccountLoading.tr();
         titleColor = Colors.orange;
-      } else if (widget.shouldCreateAccount && _accountCreationError != null) {
+      } else if (_isNewAccountFlow && _accountCreationError != null) {
         title = AppLocalKeys.creatingAccountFailed.tr();
         titleColor = Colors.red;
       } else {
         title = AppLocalKeys.paymentSuccessEmoji.tr();
         titleColor = Colors.green;
-        // Handle is Paid to be true ;
-        _updateUserPaymentStatus();
       }
     } else {
       title = AppLocalKeys.paymentFailedEmoji.tr();
@@ -273,7 +330,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     );
   }
 
-  Widget _buildResultMessage(BuildContext context) {
+  Widget _buildResultMessage() {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
       decoration: BoxDecoration(
@@ -314,9 +371,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         child: Container(
           padding: EdgeInsets.all(12.w),
           decoration: BoxDecoration(
-            color: Colors.red.withOpacity(0.1),
+            color: Colors.red.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8.r),
-            border: Border.all(color: Colors.red.withOpacity(0.3)),
+            border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
           ),
           child: Text(
             _accountCreationError!,
@@ -331,9 +388,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         child: Container(
           padding: EdgeInsets.all(12.w),
           decoration: BoxDecoration(
-            color: Colors.green.withOpacity(0.1),
+            color: Colors.green.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8.r),
-            border: Border.all(color: Colors.green.withOpacity(0.3)),
+            border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -352,7 +409,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     return const SizedBox.shrink();
   }
 
-  Widget _buildPaymentDetails(BuildContext context) {
+  Widget _buildPaymentDetails() {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -406,18 +463,30 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             padding: EdgeInsets.all(20.w),
             child: Column(
               children: [
-                _buildDetailRow(AppLocalKeys.invoiceId.tr(),
-                    widget.paymentData!.invoiceId.toString()),
-                _buildDetailRow(AppLocalKeys.planLabel.tr(),
-                    widget.plan.name ?? AppLocalKeys.notSpecified.tr()),
-                _buildDetailRow(AppLocalKeys.paidAmount.tr(),
-                    '${widget.paymentData!.amount} ${widget.paymentData!.currency}'),
-                _buildDetailRow(AppLocalKeys.paymentMethodTitle.tr(),
-                    _getPaymentMethodName()),
-                _buildDetailRow(AppLocalKeys.date.tr(),
-                    DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())),
-                _buildDetailRow(AppLocalKeys.durationLabel.tr(),
-                    '${widget.plan.duration} ${AppLocalKeys.daysAgo.tr()}'),
+                _buildDetailRow(
+                  AppLocalKeys.invoiceId.tr(),
+                  widget.paymentData!.invoiceId.toString(),
+                ),
+                _buildDetailRow(
+                  AppLocalKeys.planLabel.tr(),
+                  widget.plan.name ?? AppLocalKeys.notSpecified.tr(),
+                ),
+                _buildDetailRow(
+                  AppLocalKeys.paidAmount.tr(),
+                  '${widget.paymentData!.amount} ${widget.paymentData!.currency}',
+                ),
+                _buildDetailRow(
+                  AppLocalKeys.paymentMethodTitle.tr(),
+                  _getPaymentMethodName(),
+                ),
+                _buildDetailRow(
+                  AppLocalKeys.date.tr(),
+                  DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now()),
+                ),
+                _buildDetailRow(
+                  AppLocalKeys.durationLabel.tr(),
+                  '${widget.plan.duration} ${AppLocalKeys.daysAgo.tr()}',
+                ),
                 if (widget.paymentData!.fawryCode != null) ...[
                   Divider(height: 20.h),
                   Container(
@@ -427,9 +496,11 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                       borderRadius: BorderRadius.circular(12.r),
                       border: Border.all(color: Colors.amber.shade200),
                     ),
-                    child: _buildDetailRow(AppLocalKeys.fawryCode.tr(),
-                        widget.paymentData!.fawryCode!,
-                        isHighlight: true),
+                    child: _buildDetailRow(
+                      AppLocalKeys.fawryCode.tr(),
+                      widget.paymentData!.fawryCode!,
+                      isHighlight: true,
+                    ),
                   ),
                 ],
               ],
@@ -487,64 +558,20 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
   }
 
   Widget _buildActionButtons(BuildContext context) {
-    return Column(
-      children: [
-        if (widget.isSuccess &&
-            (_accountCreated || !widget.shouldCreateAccount)) ...[
-          // زر تسجيل الدخول
+    if (widget.isSuccess && _isNewAccountFlow && _accountCreationError != null) {
+      return Column(
+        children: [
           SizedBox(
             width: double.infinity,
             height: 50.h,
-            child: ElevatedButton(
+            child: ElevatedButton.icon(
               onPressed:
-                  _isCreatingAccount ? null : () => _navigateToLogin(context),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.newPrimaryColor,
-                foregroundColor: Colors.white,
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12.r),
-                ),
+                  _isCreatingAccount ? null : _processPostPaymentActivation,
+              icon: const Icon(Icons.refresh),
+              label: Text(
+                AppLocalKeys.retryCreateAccount.tr(),
+                style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w600),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.login, size: 20.w),
-                  SizedBox(width: 8.w),
-                  Text(
-                    AppLocalKeys.login.tr(),
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          SizedBox(height: 12.h),
-
-          // زر العودة للباقات
-          TextButton(
-            onPressed: () => _navigateToPlans(context),
-            child: Text(
-              AppLocalKeys.backToPlans.tr(),
-              style: TextStyle(
-                fontSize: 14.sp,
-                color: Colors.grey[600],
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ] else if (widget.shouldCreateAccount &&
-            _accountCreationError != null) ...[
-          // زر المحاولة مرة أخرى لإنشاء الحساب
-          SizedBox(
-            width: double.infinity,
-            height: 50.h,
-            child: ElevatedButton(
-              onPressed: () => _navigateToPlans(context),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.orange,
                 foregroundColor: Colors.white,
@@ -553,46 +580,26 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                   borderRadius: BorderRadius.circular(12.r),
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.refresh, size: 20.w),
-                  SizedBox(width: 8.w),
-                  Text(
-                    AppLocalKeys.retryCreateAccount.tr(),
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
+        ],
+      );
+    }
 
-          SizedBox(height: 12.h),
-
-          // زر الاتصال بالدعم
-          TextButton(
-            onPressed: () {
-              // يمكن إضافة وظيفة الاتصال بالدعم هنا
-            },
-            child: Text(
-              AppLocalKeys.contactSupport.tr(),
-              style: TextStyle(
-                fontSize: 14.sp,
-                color: Colors.grey[600],
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ] else if (!widget.isSuccess) ...[
-          // زر إعادة المحاولة للدفع
+    if (widget.isSuccess) {
+      return Column(
+        children: [
           SizedBox(
             width: double.infinity,
             height: 50.h,
-            child: ElevatedButton(
-              onPressed: () => Navigator.pop(context),
+            child: ElevatedButton.icon(
+              onPressed:
+                  _isCreatingAccount ? null : () => _navigateToLogin(context),
+              icon: const Icon(Icons.login),
+              label: Text(
+                AppLocalKeys.login.tr(),
+                style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w600),
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.newPrimaryColor,
                 foregroundColor: Colors.white,
@@ -601,26 +608,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                   borderRadius: BorderRadius.circular(12.r),
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.refresh, size: 20.w),
-                  SizedBox(width: 8.w),
-                  Text(
-                    AppLocalKeys.tryAgainButton.tr(),
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
-
           SizedBox(height: 12.h),
-
-          // زر العودة للباقات
           TextButton(
             onPressed: () => _navigateToPlans(context),
             child: Text(
@@ -633,6 +623,43 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             ),
           ),
         ],
+      );
+    }
+
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          height: 50.h,
+          child: ElevatedButton.icon(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.refresh),
+            label: Text(
+              AppLocalKeys.tryAgainButton.tr(),
+              style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w600),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.newPrimaryColor,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.r),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: 12.h),
+        TextButton(
+          onPressed: () => _navigateToPlans(context),
+          child: Text(
+            AppLocalKeys.backToPlans.tr(),
+            style: TextStyle(
+              fontSize: 14.sp,
+              color: Colors.grey[600],
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
       ],
     );
   }

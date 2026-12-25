@@ -23,6 +23,7 @@ import '../../features/work_out/logic/workout_cubit.dart';
 import '../../features/workout_log/logic/workout_log_cubit.dart';
 import '../../features/workout_log/repos/workout_log_repository.dart';
 import '../../features/diet/repos/meal_log_repository.dart';
+import '../../features/diet/repos/user_diet_repository.dart';
 import '../../features/diet/services/meal_reminder_service.dart';
 import '../../features/diet/logic/meal_confirmation_cubit.dart';
 import '../../features/follow_up/services/follow_up_service.dart';
@@ -35,7 +36,17 @@ import '../../features/workout_v2/repos/workout_repository_v2.dart';
 import '../../features/diet_v2/repos/diet_repository_v2.dart';
 import '../../features/workout_v2/logic/workout_overview_cubit.dart';
 import '../../features/diet_v2/logic/diet_dashboard_cubit.dart';
+import '../../features/food_scanner/logic/food_scanner_cubit.dart';
+import '../../features/food_scanner/repos/food_scanner_repository.dart';
+import '../../features/food_scanner/services/hydration_sync_service.dart';
+import '../../features/food_scanner/services/trainee_diet_context_loader.dart';
+import '../../features/athletic_record/logic/athletic_record_cubit.dart';
+import '../../features/athletic_record/repos/athletic_record_repository.dart';
 import '../../features/workout_systems/repo/workout_system_repository.dart';
+import '../../features/ai_assistant/data/datasources/ai_gateway_client.dart';
+import '../../features/ai_assistant/data/repositories/ai_assistant_repository_impl.dart';
+import '../../features/ai_assistant/domain/repositories/ai_assistant_repository.dart';
+import '../../features/ai_assistant/services/ai_feature_flags_service.dart';
 
 final getIt = GetIt.instance;
 
@@ -207,10 +218,65 @@ Future<void> setupServiceLocator() async {
         () => DietRepositoryV2());
 
     // V2 Cubits
+    getIt.registerLazySingleton<HydrationSyncService>(
+        () => HydrationSyncService());
     getIt.registerFactory<WorkoutOverviewCubit>(
         () => WorkoutOverviewCubit(getIt<WorkoutRepositoryV2>()));
-    getIt.registerFactory<DietDashboardCubit>(
-        () => DietDashboardCubit(getIt<DietRepositoryV2>()));
+    getIt.registerFactory<DietDashboardCubit>(() => DietDashboardCubit(
+          getIt<DietRepositoryV2>(),
+          hydrationService: getIt<HydrationSyncService>(),
+        ));
+
+    // AI Food & Water Smart Scanner V3
+    getIt.registerLazySingleton<UserDietRepository>(
+        () => UserDietRepository(getIt<ApiService>()));
+    getIt.registerLazySingleton<FoodScannerRepository>(
+      () => FoodScannerRepository(
+        dietRepoV2: getIt<DietRepositoryV2>(),
+        mealLogRepo: getIt<MealLogRepository>(),
+      ),
+    );
+    getIt.registerLazySingleton<TraineeDietContextLoader>(
+      () => TraineeDietContextLoader(
+        dietRepoV2: getIt<DietRepositoryV2>(),
+        userDietRepo: getIt<UserDietRepository>(),
+        mealLogRepo: getIt<MealLogRepository>(),
+        traineesRepo: getIt<TraineesRepository>(),
+        scannerRepo: getIt<FoodScannerRepository>(),
+        hydrationService: getIt<HydrationSyncService>(),
+      ),
+    );
+    getIt.registerFactory<FoodScannerCubit>(
+      () => FoodScannerCubit(
+        getIt<FoodScannerRepository>(),
+        getIt<TraineeDietContextLoader>(),
+        getIt<HydrationSyncService>(),
+      ),
+    );
+
+    // Smart Athletic Record (Trainee & Coach)
+    getIt.registerLazySingleton<AthleticRecordRepository>(
+      () => AthleticRecordRepository(
+        getIt<WorkoutRepositoryV2>(),
+        getIt<WorkoutLogRepository>(),
+        getIt<MealLogRepository>(),
+        getIt<FoodScannerRepository>(),
+      ),
+    );
+    getIt.registerFactory<AthleticRecordCubit>(
+      () => AthleticRecordCubit(getIt<AthleticRecordRepository>()),
+    );
+
+    // Pre-baked AI Assistant (17 features behind fail-closed remote flags)
+    getIt.registerLazySingleton<AiGatewayClient>(() => AiGatewayClient());
+    getIt.registerLazySingleton<AiAssistantRepository>(
+      () => AiAssistantRepositoryImpl(
+        getIt<AiGatewayClient>(),
+        platform: AiFeatureFlagsService.instance.platformName,
+      ),
+    );
+    AiFeatureFlagsService.instance
+        .attachRepository(getIt<AiAssistantRepository>());
 
     // Initialize Notification Service
     await getIt<NotificationService>().initialize();

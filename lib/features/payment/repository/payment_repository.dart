@@ -1,4 +1,5 @@
 import 'package:team_ar/core/network/api_service.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/payment/model/payment_model.dart';
 import 'package:team_ar/features/payment/service/fawaterk_service.dart';
 import 'package:team_ar/features/plans_screen/model/user_plan.dart';
@@ -39,7 +40,11 @@ class PaymentRepository {
       debugPrint('خطأ في الحصول على طرق الدفع: $e');
       return PaymentMethodsResponse(
         isSuccess: false,
-        message: 'حدث خطأ أثناء الحصول على طرق الدفع: ${e.toString()}',
+        message: safeTr(
+          'pay.methodsFetchError',
+          fallback: 'حدث خطأ أثناء الحصول على طرق الدفع: ${e.toString()}',
+          args: [e.toString()],
+        ),
       );
     }
   }
@@ -68,7 +73,7 @@ class PaymentRepository {
           firstName: firstName,
           lastName: lastName.isNotEmpty ? lastName : firstName,
           email: customerEmail,
-          address: 'العنوان غير محدد',
+          address: safeTr('pay.unspecifiedAddress', fallback: 'العنوان غير محدد'),
         ),
         redirectionUrls: RedirectionUrls(
           successUrl:
@@ -78,7 +83,11 @@ class PaymentRepository {
         ),
         cartItems: [
           CartItem(
-            name: 'اشتراك في ${plan.name}',
+            name: safeTr(
+              'pay.subscribeInPlan',
+              fallback: 'اشتراك في ${plan.name}',
+              args: [plan.name ?? ''],
+            ),
             price: plan.newPrice!.toStringAsFixed(2),
             quantity: '1',
           ),
@@ -97,7 +106,11 @@ class PaymentRepository {
       debugPrint('خطأ في إنشاء الدفع: $e');
       return PaymentResponse(
         isSuccess: false,
-        message: 'حدث خطأ أثناء إنشاء الدفعة: ${e.toString()}',
+        message: safeTr(
+          'pay.createPaymentError',
+          fallback: 'حدث خطأ أثناء إنشاء الدفعة: ${e.toString()}',
+          args: [e.toString()],
+        ),
       );
     }
   }
@@ -142,7 +155,7 @@ class PaymentRepository {
     // إرجاع حالة pending في النهاية
     return PaymentStatusResponse(
       isSuccess: true,
-      message: 'جاري معالجة الدفع',
+      message: safeTr('pay.processingPayment', fallback: 'جاري معالجة الدفع'),
       data: PaymentStatusData(status: 'pending'),
     );
   }
@@ -178,17 +191,20 @@ class PaymentValidator {
 
     // التحقق من الاسم
     if (customerName.trim().isEmpty) {
-      errors.add('الرجاء إدخال اسم المستخدم');
+      errors.add(safeTr('pay.enterUsername', fallback: 'الرجاء إدخال اسم المستخدم'));
     } else if (customerName.trim().length < 3) {
-      errors.add('اسم المستخدم قصير جداً (يجب أن يكون 3 أحرف على الأقل)');
+      errors.add(safeTr(
+        'pay.shortUsername',
+        fallback: 'اسم المستخدم قصير جداً (يجب أن يكون 3 أحرف على الأقل)',
+      ));
     }
 
     // التحقق من البريد الإلكتروني
     final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
     if (customerEmail.trim().isEmpty) {
-      errors.add('الرجاء إدخال البريد الإلكتروني');
+      errors.add(safeTr('pay.enterEmail', fallback: 'الرجاء إدخال البريد الإلكتروني'));
     } else if (!emailRegex.hasMatch(customerEmail.trim())) {
-      errors.add('البريد الإلكتروني غير صالح');
+      errors.add(safeTr('pay.invalidEmail', fallback: 'البريد الإلكتروني غير صالح'));
     }
 
     return ValidationResult(

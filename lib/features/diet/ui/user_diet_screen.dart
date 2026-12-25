@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
+import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/services/pdf_protection_service.dart';
 import 'package:team_ar/core/utils/app_assets.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/diet/logic/meal_confirmation_cubit.dart';
 import 'package:team_ar/features/diet/logic/meal_confirmation_state.dart';
 import 'package:team_ar/features/diet/logic/user_diet_cubit.dart';
@@ -110,8 +112,23 @@ class _UserDietViewState extends State<_UserDietView> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.camera_alt_rounded, color: Colors.amber),
+            tooltip: safeTr(
+              'diet.scanFoodTooltip',
+              fallback: 'تصوير الأكل وحساب السعرات',
+              context: context,
+            ),
+            onPressed: () {
+              Navigator.pushNamed(context, Routes.foodScanner);
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.alarm_rounded, color: Colors.white),
-            tooltip: 'مواعيد التذكير',
+            tooltip: safeTr(
+              'diet.reminderTimesTooltip',
+              fallback: 'مواعيد التذكير',
+              context: context,
+            ),
             onPressed: () {
               final cubit = context.read<MealConfirmationCubit>();
               Navigator.push(
@@ -129,6 +146,21 @@ class _UserDietViewState extends State<_UserDietView> {
           ),
           SizedBox(width: 8.w),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {
+          Navigator.pushNamed(context, Routes.foodScanner);
+        },
+        backgroundColor: const Color(0xFF102E50),
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.camera_alt_rounded, color: Colors.amber),
+        label: Text(
+          safeTr('diet.snapMealChip', fallback: 'صوّر أكلك 📸', context: context),
+          style: const TextStyle(
+            fontFamily: 'Cairo',
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
       body: Container(
         height: double.infinity,
@@ -258,7 +290,8 @@ class _UserDietViewState extends State<_UserDietView> {
                                         Row(
                                           children: [
                                             const Icon(
-                                              Icons.local_fire_department_rounded,
+                                              Icons
+                                                  .local_fire_department_rounded,
                                               color: Colors.amber,
                                               size: 20,
                                             ),
@@ -292,13 +325,24 @@ class _UserDietViewState extends State<_UserDietView> {
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Text(
-                                          "إنجاز اليوم: $completedCount من $totalMeals وجبات",
-                                          style: TextStyle(
-                                            fontSize: 11.sp,
-                                            fontFamily: "Cairo",
-                                            color: Colors.white70,
-                                            fontWeight: FontWeight.w600,
+                                        Expanded(
+                                          child: Text(
+                                            safeTr(
+                                              'diet.todayAchievement',
+                                              args: [
+                                                completedCount.toString(),
+                                                totalMeals.toString(),
+                                              ],
+                                              fallback:
+                                                  "إنجاز اليوم: $completedCount من $totalMeals وجبات",
+                                              context: context,
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 11.sp,
+                                              fontFamily: "Cairo",
+                                              color: Colors.white70,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
                                         ),
                                         Text(
@@ -348,17 +392,49 @@ class _UserDietViewState extends State<_UserDietView> {
                     parent: BouncingScrollPhysics(),
                   ),
                   children: [
-                    SizedBox(height: 120.h),
-                    Center(
-                      child: Text(
-                        value.errorMessage.message ??
-                            AppLocalKeys.unexpectedError.tr(),
-                        style: TextStyle(
-                          color: Colors.red,
-                          fontSize: 16.sp,
-                          fontFamily: "Cairo",
-                          fontWeight: FontWeight.bold,
-                        ),
+                    SizedBox(height: 110.h),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 24.w),
+                      child: Column(
+                        children: [
+                          Text(
+                            value.errorMessage.getErrorsMessage() ??
+                                AppLocalKeys.unexpectedError.tr(),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.red,
+                              fontSize: 15.sp,
+                              fontFamily: "Cairo",
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 16.h),
+                          ElevatedButton.icon(
+                            onPressed: () {
+                              context.read<UserDietCubit>().getUserDiet();
+                            },
+                            icon: const Icon(Icons.refresh_rounded,
+                                color: Colors.white),
+                            label: Text(
+                              safeTr(
+                                'common.retry',
+                                fallback: 'إعادة المحاولة',
+                                context: context,
+                              ),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontFamily: "Cairo",
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF102E50),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10.r),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

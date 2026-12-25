@@ -6,6 +6,7 @@ import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import '../../../core/routing/routes.dart';
 import '../../../core/services/subscription_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/safe_tr.dart';
 import '../../home/model/user_data.dart';
 import '../../../core/utils/app_constants.dart';
 import 'package:team_ar/features/payment/screens/payment_screen.dart';
@@ -26,7 +27,8 @@ class SubscriptionDetailsScreen extends StatelessWidget {
         backgroundColor: AppColors.white,
         elevation: 0,
         title: Text(
-          'تفاصيل الاشتراك',
+          safeTr('sub.detailsTitle',
+              fallback: 'تفاصيل الاشتراك', context: context),
           style: TextStyle(
             color: AppColors.black,
             fontSize: 18.sp,
@@ -52,7 +54,12 @@ class SubscriptionDetailsScreen extends StatelessWidget {
           }
 
           if (!statusSnapshot.hasData) {
-            return const Center(child: Text('خطأ في تحميل البيانات'));
+            return Center(
+              child: Text(
+                safeTr('common.errorLoadingData',
+                    fallback: 'خطأ في تحميل البيانات', context: context),
+              ),
+            );
           }
 
           final status = statusSnapshot.data!;
@@ -137,7 +144,12 @@ class SubscriptionDetailsScreen extends StatelessWidget {
                 ),
                 SizedBox(height: 10.h),
                 Text(
-                  'باقة ${userData.packageId}',
+                  safeTr(
+                    'sub.packageLabel',
+                    fallback: 'باقة ${userData.packageId}',
+                    args: ['${userData.packageId}'],
+                    context: context,
+                  ),
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.9),
                     fontSize: 14.sp,
@@ -146,7 +158,19 @@ class SubscriptionDetailsScreen extends StatelessWidget {
                 ),
                 SizedBox(height: 5.h),
                 Text(
-                  'متبقي $daysRemaining ${daysRemaining == 1 ? 'يوم' : 'أيام'}',
+                  daysRemaining == 1
+                      ? safeTr(
+                          'sub.dayLeftSingle',
+                          fallback: 'متبقي $daysRemaining يوم',
+                          args: ['$daysRemaining'],
+                          context: context,
+                        )
+                      : safeTr(
+                          'sub.daysLeftCount',
+                          fallback: 'متبقي $daysRemaining أيام',
+                          args: ['$daysRemaining'],
+                          context: context,
+                        ),
                   style: TextStyle(
                     color: AppColors.white,
                     fontSize: 16.sp,
@@ -162,7 +186,8 @@ class SubscriptionDetailsScreen extends StatelessWidget {
 
           // شريط التقدم
           Text(
-            'مدة الاشتراك',
+            safeTr('sub.durationTitle',
+                fallback: 'مدة الاشتراك', context: context),
             style: TextStyle(
               fontSize: 16.sp,
               fontWeight: FontWeight.w600,
@@ -184,7 +209,8 @@ class SubscriptionDetailsScreen extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'الأيام المستخدمة',
+                      safeTr('sub.usedDaysTitle',
+                          fallback: 'الأيام المستخدمة', context: context),
                       style: TextStyle(
                         fontSize: 12.sp,
                         color: AppColors.grey,
@@ -192,7 +218,12 @@ class SubscriptionDetailsScreen extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '$usedDays من $totalDays يوم',
+                      safeTr(
+                        'sub.usedOfTotal',
+                        fallback: '$usedDays من $totalDays يوم',
+                        args: ['$usedDays', '$totalDays'],
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontSize: 12.sp,
                         fontWeight: FontWeight.w500,
@@ -224,7 +255,8 @@ class SubscriptionDetailsScreen extends StatelessWidget {
 
           // تفاصيل الاشتراك
           Text(
-            'تفاصيل الاشتراك',
+            safeTr('sub.detailsTitle',
+                fallback: 'تفاصيل الاشتراك', context: context),
             style: TextStyle(
               fontSize: 16.sp,
               fontWeight: FontWeight.w600,
@@ -235,19 +267,28 @@ class SubscriptionDetailsScreen extends StatelessWidget {
           SizedBox(height: 10.h),
 
           _buildDetailRow(
-            'تاريخ البداية',
+            safeTr('sub.startDate', fallback: 'تاريخ البداية', context: context),
             DateFormat('dd/MM/yyyy').format(startDate),
           ),
           _buildDetailRow(
-            'تاريخ النهاية',
+            safeTr('sub.endDate', fallback: 'تاريخ النهاية', context: context),
             DateFormat('dd/MM/yyyy').format(endDate),
           ),
           _buildDetailRow(
-            'المدة الإجمالية',
-            '$totalDays ${totalDays == 1 ? 'يوم' : 'أيام'}',
+            safeTr('sub.totalDuration',
+                fallback: 'المدة الإجمالية', context: context),
+            totalDays == 1
+                ? safeTr('sub.totalDaysSingle',
+                    fallback: '1 يوم', context: context)
+                : safeTr(
+                    'sub.totalDaysCount',
+                    fallback: '$totalDays يوم',
+                    args: ['$totalDays'],
+                    context: context,
+                  ),
           ),
           _buildDetailRow(
-            'رقم الباقة',
+            safeTr('sub.planNumber', fallback: 'رقم الباقة', context: context),
             '${userData.packageId}',
           ),
 
@@ -271,7 +312,8 @@ class SubscriptionDetailsScreen extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  'تجديد الاشتراك',
+                  safeTr('sub.renewSubscription',
+                      fallback: 'تجديد الاشتراك', context: context),
                   style: TextStyle(
                     fontSize: 16.sp,
                     fontWeight: FontWeight.w600,
@@ -298,7 +340,8 @@ class SubscriptionDetailsScreen extends StatelessWidget {
                 ),
               ),
               child: Text(
-                'عرض الباقات',
+                safeTr('sub.viewPlans',
+                    fallback: 'عرض الباقات', context: context),
                 style: TextStyle(
                   fontSize: 16.sp,
                   fontWeight: FontWeight.w600,
@@ -355,11 +398,11 @@ class SubscriptionDetailsScreen extends StatelessWidget {
   String _getStatusTitle(SubscriptionStatus status) {
     switch (status) {
       case SubscriptionStatus.active:
-        return 'الاشتراك نشط';
+        return safeTr('sub.activeStatus', fallback: 'الاشتراك نشط');
       case SubscriptionStatus.expiringSoon:
-        return 'قارب على الانتهاء';
+        return safeTr('sub.expiringSoonStatus', fallback: 'قارب على الانتهاء');
       case SubscriptionStatus.expired:
-        return 'انتهى الاشتراك';
+        return safeTr('sub.expiredStatus', fallback: 'انتهى الاشتراك');
     }
   }
 }

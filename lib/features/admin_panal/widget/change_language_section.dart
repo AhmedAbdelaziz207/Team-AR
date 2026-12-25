@@ -15,53 +15,46 @@ class LanguageSelection extends StatefulWidget {
 }
 
 class _LanguageSelectionState extends State<LanguageSelection> {
-  String selectedLanguage = AppLocalKeys.english.tr();
-  late String selectedLanguageCode;
+  bool _isSwitching = false;
 
   @override
   void initState() {
     super.initState();
-    _loadLanguage();
+    _syncStoredPreferenceWithLocale();
   }
 
-  Future<void> _loadLanguage() async {
-    selectedLanguageCode = await SharedPreferencesHelper.getString(
-      AppConstants.language,
-    ) ??
-        AppConstants.languageEnglishCode; // Default to English
-
-    setState(() {
-      selectedLanguage = selectedLanguageCode == AppConstants.languageArabicCode
-          ? AppLocalKeys.arabic.tr()
-          : AppLocalKeys.english.tr();
-    });
+  Future<void> _syncStoredPreferenceWithLocale() async {
+    final saved =
+        await SharedPreferencesHelper.getString(AppConstants.language);
+    if (!mounted) return;
+    final activeCode = context.locale.languageCode;
+    if (saved == null || saved.isEmpty) {
+      await SharedPreferencesHelper.setData(AppConstants.language, activeCode);
+    }
   }
 
-  void _changeLanguage(String language) async {
-    setState(() {
-      selectedLanguage = language;
-    });
-
-    if (language == AppLocalKeys.arabic.tr()) {
-      await SharedPreferencesHelper.setData(
-        AppConstants.language,
-        AppConstants.languageArabicCode,
-      );
-      context.setLocale(const Locale(AppConstants.languageArabicCode));
-    } else {
-      await SharedPreferencesHelper.setData(
-        AppConstants.language,
-        AppConstants.languageEnglishCode,
-      );
-      context.setLocale(const Locale(AppConstants.languageEnglishCode));
+  Future<void> _changeLanguage(String targetCode) async {
+    if (_isSwitching || context.locale.languageCode == targetCode) return;
+    setState(() => _isSwitching = true);
+    try {
+      await SharedPreferencesHelper.setData(AppConstants.language, targetCode);
+      if (!mounted) return;
+      await context.setLocale(Locale(targetCode));
+    } finally {
+      if (mounted) {
+        setState(() => _isSwitching = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    _loadLanguage();
+    final currentCode = context.locale.languageCode;
+    final isArabicSelected = currentCode == AppConstants.languageArabicCode;
+    final isEnglishSelected = currentCode == AppConstants.languageEnglishCode;
+
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: Colors.grey.shade300, width: 1),
@@ -70,32 +63,42 @@ class _LanguageSelectionState extends State<LanguageSelection> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Language Icon with Text
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.language, size: 22.sp),
+                SizedBox(width: 8.w),
+                Flexible(
+                  child: Text(
+                    AppLocalKeys.language.tr(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(fontSize: 15.sp, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: 8.w),
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.language, size: 22.sp),
-              SizedBox(
-                width: 8.w,
-              ),
-              Text(
-                AppLocalKeys.language.tr(),
-                style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
+              _buildLanguageButton(
+                label: AppLocalKeys.arabic.tr(),
+                isSelected: isArabicSelected,
+                onTap: _isSwitching
+                    ? null
+                    : () => _changeLanguage(AppConstants.languageArabicCode),
               ),
               SizedBox(width: 6.w),
-            ],
-          ),
-
-          // Language Selection Buttons
-          Row(
-            children: [
               _buildLanguageButton(
-                AppLocalKeys.arabic.tr(),
-                selectedLanguage == AppLocalKeys.arabic.tr(),
-              ),
-              SizedBox(width: 8.w),
-              _buildLanguageButton(
-                AppLocalKeys.english.tr(),
-                selectedLanguage == AppLocalKeys.english.tr(),
+                label: AppLocalKeys.english.tr(),
+                isSelected: isEnglishSelected,
+                onTap: _isSwitching
+                    ? null
+                    : () => _changeLanguage(AppConstants.languageEnglishCode),
               ),
             ],
           ),
@@ -104,19 +107,24 @@ class _LanguageSelectionState extends State<LanguageSelection> {
     );
   }
 
-  Widget _buildLanguageButton(String text, bool isSelected) {
+  Widget _buildLanguageButton({
+    required String label,
+    required bool isSelected,
+    required VoidCallback? onTap,
+  }) {
     return GestureDetector(
-      onTap: () => _changeLanguage(text),
+      onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.newPrimaryColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
+          color: isSelected ? AppColors.newPrimaryColor : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(20.r),
         ),
         child: Text(
-          text,
+          label,
           style: TextStyle(
-            color: isSelected ? Colors.white : Colors.black,
+            fontSize: 12.5.sp,
+            color: isSelected ? Colors.white : Colors.black87,
             fontWeight: FontWeight.bold,
           ),
         ),

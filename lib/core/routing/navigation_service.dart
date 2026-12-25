@@ -7,6 +7,7 @@ import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/chat/model/chat_user_model.dart';
 import 'package:team_ar/features/home/user/logic/navigation/nav_bar_items.dart';
 import 'package:team_ar/features/home/user/logic/navigation/navigation_cubit.dart';
@@ -68,7 +69,7 @@ class NavigationService {
     if (chatUser == null && senderId != null && senderId.isNotEmpty) {
       chatUser = ChatUserModel(
         id: senderId,
-        userName: senderName ?? 'محادثة',
+        userName: senderName ?? safeTr('nav.chat', fallback: 'محادثة'),
       );
     }
     if (chatUser == null) {
@@ -79,7 +80,7 @@ class NavigationService {
       if (trainerId != null && trainerId.isNotEmpty) {
         chatUser = ChatUserModel(
           id: trainerId,
-          userName: trainerName ?? 'المدرب',
+          userName: trainerName ?? safeTr('common.coach', fallback: 'المدرب'),
         );
       }
     }

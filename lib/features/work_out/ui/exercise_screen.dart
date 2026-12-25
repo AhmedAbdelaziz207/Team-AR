@@ -15,6 +15,7 @@ import 'package:team_ar/core/services/pdf_protection_service.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/work_out/logic/workout_cubit.dart';
 import 'package:team_ar/features/work_out/logic/workout_state.dart';
@@ -387,7 +388,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
           color: AppColors.black,
         ),
         title: Text(
-          AppLocalKeys.workouts.tr(),
+          safeTr(AppLocalKeys.workouts, context: context),
           style: TextStyle(
             color: AppColors.black,
             fontFamily: 'Cairo',
@@ -398,7 +399,11 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'تحديث الخطة وتحميل أحدث نسخة',
+            tooltip: safeTr(
+              'workout.legacyUpdateTooltip',
+              fallback: 'تحديث الخطة وتحميل أحدث نسخة',
+              context: context,
+            ),
             icon: const Icon(Icons.refresh_rounded, color: AppColors.black),
             onPressed: () => loadData(forceRefresh: true),
           ),
@@ -508,7 +513,11 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
               ),
               SizedBox(height: 20.h),
               Text(
-                "جاري تحميل جدول التمرين...",
+                safeTr(
+                  'workout.legacyLoadingSchedule',
+                  fallback: 'جاري تحميل جدول التمرين...',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontSize: 16.sp,
                   fontWeight: FontWeight.bold,
@@ -531,7 +540,11 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
               ),
               SizedBox(height: 16.h),
               Text(
-                "جاري تحميل جدول التمرين...",
+                safeTr(
+                  'workout.legacyLoadingSchedule',
+                  fallback: 'جاري تحميل جدول التمرين...',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontSize: 15.sp,
                   fontWeight: FontWeight.w600,
@@ -578,7 +591,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
             ),
             SizedBox(height: 8.h),
             Text(
-              "تعذر عرض جدول التمرين حالياً، يرجى التأكد من الاتصال بالشبكة وإعادة المحاولة",
+              safeTr(
+                'workout.legacyLoadError',
+                fallback:
+                    'تعذر عرض جدول التمرين حالياً، يرجى التأكد من الاتصال بالشبكة وإعادة المحاولة',
+                context: context,
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.grey[600],
@@ -591,7 +609,11 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
               onPressed: () => loadData(forceRefresh: true),
               icon: const Icon(Icons.refresh_rounded, color: Colors.white),
               label: Text(
-                "إعادة المحاولة",
+                safeTr(
+                  'common.retry',
+                  fallback: 'إعادة المحاولة',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: "Cairo",
                   fontSize: 14.sp,
@@ -634,7 +656,11 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
             ),
             SizedBox(height: 18.h),
             Text(
-              "لا يوجد ملف تدريبي مخصص لك حالياً",
+              safeTr(
+                'workout.legacyEmptyTitle',
+                fallback: 'لا يوجد ملف تدريبي مخصص لك حالياً',
+                context: context,
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: AppColors.black,
@@ -645,7 +671,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
             ),
             SizedBox(height: 8.h),
             Text(
-              "لم يقم الكابتن بإرفاق ملف PDF لخطتك بعد.\nسيظهر ملفك التدريبي هنا فور اعتماده من المدرب.",
+              safeTr(
+                'workout.legacyEmptySub',
+                fallback:
+                    'لم يقم الكابتن بإرفاق ملف PDF لخطتك بعد.\nسيظهر ملفك التدريبي هنا فور اعتماده من المدرب.',
+                context: context,
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.grey[600],
@@ -659,7 +690,11 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
               onPressed: () => loadData(forceRefresh: true),
               icon: const Icon(Icons.refresh_rounded, color: Colors.white),
               label: Text(
-                "تحديث الحالة",
+                safeTr(
+                  'workout.legacyRefreshStatus',
+                  fallback: 'تحديث الحالة',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: "Cairo",
                   fontSize: 14.sp,

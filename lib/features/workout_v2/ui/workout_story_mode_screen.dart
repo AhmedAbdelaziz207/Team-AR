@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import '../models/workout_model.dart';
 import 'single_exercise_detail_screen.dart';
 import 'workout_focus_mode_screen.dart';
@@ -101,9 +102,15 @@ class _WorkoutStoryModeScreenState extends State<WorkoutStoryModeScreen> {
           backgroundColor: Colors.transparent,
           elevation: 0,
         ),
-        body: const Center(
-          child: Text('لا توجد تمارين لعرضها',
-              style: TextStyle(color: Colors.white, fontFamily: 'Cairo')),
+        body: Center(
+          child: Text(
+            safeTr(
+              'workout.noExercisesToShow',
+              fallback: 'لا توجد تمارين لعرضها',
+              context: context,
+            ),
+            style: const TextStyle(color: Colors.white, fontFamily: 'Cairo'),
+          ),
         ),
       );
     }
@@ -305,11 +312,23 @@ class _WorkoutStoryModeScreenState extends State<WorkoutStoryModeScreen> {
                   // 5 Glassmorphism Coach Parameters (Sets, Reps, Rest, RIR, Tempo)
                   Row(
                     children: [
-                      _storyParam('المجموعات', '${ex.targetSets}'),
+                      _storyParam(
+                        safeTr('workout.setsLabel',
+                            fallback: 'المجموعات', context: context),
+                        '${ex.targetSets}',
+                      ),
                       SizedBox(width: 8.w),
-                      _storyParam('التكرار', ex.targetRepsRange),
+                      _storyParam(
+                        safeTr('workout.repsLabel',
+                            fallback: 'التكرار', context: context),
+                        ex.targetRepsRange,
+                      ),
                       SizedBox(width: 8.w),
-                      _storyParam('الراحة', '${ex.restSeconds}s'),
+                      _storyParam(
+                        safeTr('workout.restLabel',
+                            fallback: 'الراحة', context: context),
+                        '${ex.restSeconds}s',
+                      ),
                       SizedBox(width: 8.w),
                       _storyParam('RIR', '${ex.rir}'),
                       SizedBox(width: 8.w),
@@ -350,7 +369,11 @@ class _WorkoutStoryModeScreenState extends State<WorkoutStoryModeScreen> {
                             borderRadius: BorderRadius.circular(12.r)),
                       ),
                       child: Text(
-                        'تفاصيل التمرين',
+                        safeTr(
+                          'workout.exerciseDetailsTitle',
+                          fallback: 'تفاصيل التمرين',
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 12.5.sp,
@@ -391,7 +414,11 @@ class _WorkoutStoryModeScreenState extends State<WorkoutStoryModeScreen> {
                           SizedBox(width: 4.w),
                           Flexible(
                             child: Text(
-                              'بدء التمرين الآن ⚡',
+                              safeTr(
+                                'workout.startExerciseNow',
+                                fallback: 'بدء التمرين الآن ⚡',
+                                context: context,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

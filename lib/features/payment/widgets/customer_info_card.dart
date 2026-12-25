@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 class CustomerInfoCard extends StatelessWidget {
   final String customerName;
@@ -46,7 +47,11 @@ class CustomerInfoCard extends StatelessWidget {
                     color: Colors.grey.shade700, size: 28.sp),
                 SizedBox(width: 10.w),
                 Text(
-                  'معلومات العميل',
+                  safeTr(
+                    'pay.customerInfoTitle',
+                    fallback: 'معلومات العميل',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontSize: 18.sp,
                     fontWeight: FontWeight.bold,
@@ -61,10 +66,17 @@ class CustomerInfoCard extends StatelessWidget {
             child: Column(
               children: [
                 _buildModernInfoRow(
-                    Icons.person_outline, 'الاسم:', customerName),
+                  Icons.person_outline,
+                  safeTr('pay.nameLabel', fallback: 'الاسم:', context: context),
+                  customerName,
+                ),
                 SizedBox(height: 12.h),
                 _buildModernInfoRow(
-                    Icons.email_outlined, 'البريد الإلكتروني:', customerEmail),
+                  Icons.email_outlined,
+                  safeTr('pay.emailLabel',
+                      fallback: 'البريد الإلكتروني:', context: context),
+                  customerEmail,
+                ),
               ],
             ),
           ),

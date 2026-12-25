@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import '../logic/focus_mode_cubit.dart';
 import '../models/exercise_model.dart';
@@ -109,10 +109,15 @@ class _WorkoutFocusModeContentState extends State<_WorkoutFocusModeContent> {
                 children: [
                   const Icon(Icons.stars_rounded, color: Colors.white),
                   SizedBox(width: 8.w),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'عاش يا بطل! أداء أسطوري اليوم وتم حفظ الجلسة بنجاح 💪',
-                      style: TextStyle(
+                      safeTr(
+                        'workout.legendarySaved',
+                        fallback:
+                            'عاش يا بطل! أداء أسطوري اليوم وتم حفظ الجلسة بنجاح 💪',
+                        context: context,
+                      ),
+                      style: const TextStyle(
                         fontFamily: 'Cairo',
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
@@ -207,8 +212,12 @@ class _WorkoutFocusModeContentState extends State<_WorkoutFocusModeContent> {
                     child: _FloatingRestTimerBar(
                       remainingSeconds: state.restSecondsRemaining,
                       totalSeconds: state.restTotalSeconds,
-                      exerciseName:
-                          state.activeExerciseName ?? 'التمرين الحالي',
+                      exerciseName: state.activeExerciseName ??
+                          safeTr(
+                            'workout.currentExerciseFallback',
+                            fallback: 'التمرين الحالي',
+                            context: context,
+                          ),
                       progress: state.restProgress,
                       isLongRest: state.isLongRest,
                       nextTargetName: state.nextExerciseOrSetName,
@@ -275,9 +284,13 @@ class _WorkoutFocusModeContentState extends State<_WorkoutFocusModeContent> {
             const Icon(Icons.warning_amber_rounded,
                 color: Color(0xFFF59E0B), size: 24),
             SizedBox(width: 8.w),
-            const Text(
-              'مغادرة التمرين؟',
-              style: TextStyle(
+            Text(
+              safeTr(
+                'workout.leaveWorkoutTitle',
+                fallback: 'مغادرة التمرين؟',
+                context: ctx,
+              ),
+              style: const TextStyle(
                 fontFamily: 'Cairo',
                 fontWeight: FontWeight.bold,
                 color: Colors.white,
@@ -285,9 +298,14 @@ class _WorkoutFocusModeContentState extends State<_WorkoutFocusModeContent> {
             ),
           ],
         ),
-        content: const Text(
-          'هل تريد الخروج من وضع التركيز؟ لن يتم حفظ التغييرات غير المسجلة.',
-          style: TextStyle(
+        content: Text(
+          safeTr(
+            'workout.leaveWorkoutBody',
+            fallback:
+                'هل تريد الخروج من وضع التركيز؟ لن يتم حفظ التغييرات غير المسجلة.',
+            context: ctx,
+          ),
+          style: const TextStyle(
             fontFamily: 'Cairo',
             color: Color(0xFF94A3B8),
             height: 1.5,
@@ -296,11 +314,18 @@ class _WorkoutFocusModeContentState extends State<_WorkoutFocusModeContent> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('البقاء بالتمرين',
-                style: TextStyle(
-                    fontFamily: 'Cairo',
-                    color: Color(0xFF94A3B8),
-                    fontWeight: FontWeight.w600)),
+            child: Text(
+              safeTr(
+                'workout.stayInWorkout',
+                fallback: 'البقاء بالتمرين',
+                context: ctx,
+              ),
+              style: const TextStyle(
+                fontFamily: 'Cairo',
+                color: Color(0xFF94A3B8),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
           ElevatedButton(
             onPressed: () {
@@ -317,11 +342,18 @@ class _WorkoutFocusModeContentState extends State<_WorkoutFocusModeContent> {
                   borderRadius: BorderRadius.circular(10.r)),
               elevation: 0,
             ),
-            child: const Text('مغادرة',
-                style: TextStyle(
-                    fontFamily: 'Cairo',
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold)),
+            child: Text(
+              safeTr(
+                'workout.leaveBtn',
+                fallback: 'مغادرة',
+                context: ctx,
+              ),
+              style: const TextStyle(
+                fontFamily: 'Cairo',
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
@@ -485,7 +517,12 @@ class _StickyHeaderHUD extends StatelessWidget {
                     border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
                   child: Text(
-                    '$completedSets/$totalSets مجموعة',
+                    safeTr(
+                      'workout.setsRatioLabel',
+                      fallback: '$completedSets/$totalSets مجموعة',
+                      args: ['$completedSets', '$totalSets'],
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 10.5.sp,
@@ -522,7 +559,11 @@ class _StickyHeaderHUD extends StatelessWidget {
                             color: const Color(0xFF10B981), size: 15.sp),
                         SizedBox(width: 4.w),
                         Text(
-                          'وضع التركيز ⚡',
+                          safeTr(
+                            'workout.focusModeTitle',
+                            fallback: 'وضع التركيز ⚡',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 11.sp,
@@ -559,7 +600,11 @@ class _StickyHeaderHUD extends StatelessWidget {
                               color: Colors.white, strokeWidth: 2),
                         )
                       : Text(
-                          'إنهاء',
+                          safeTr(
+                            'workout.finishBtn',
+                            fallback: 'إنهاء',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 11.5.sp,
@@ -657,8 +702,12 @@ class WorkoutFocusCockpitScreen extends StatelessWidget {
                     child: _FloatingRestTimerBar(
                       remainingSeconds: state.restSecondsRemaining,
                       totalSeconds: state.restTotalSeconds,
-                      exerciseName:
-                          state.activeExerciseName ?? 'التمرين الحالي',
+                      exerciseName: state.activeExerciseName ??
+                          safeTr(
+                            'workout.currentExerciseFallback',
+                            fallback: 'التمرين الحالي',
+                            context: context,
+                          ),
                       progress: state.restProgress,
                       isLongRest: state.isLongRest,
                       nextTargetName: state.nextExerciseOrSetName,
@@ -769,7 +818,11 @@ class _CockpitHeaderHUD extends StatelessWidget {
                             color: Colors.white, size: 12.sp),
                         SizedBox(width: 4.w),
                         Text(
-                          'الوضع الشامل 🎬',
+                          safeTr(
+                            'workout.comprehensiveModeTitle',
+                            fallback: 'الوضع الشامل 🎬',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 11.5.sp,
@@ -832,7 +885,12 @@ class _CockpitHeaderHUD extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    '$completedSets/$totalSets مجموعة',
+                    safeTr(
+                      'workout.setsRatioLabel',
+                      fallback: '$completedSets/$totalSets مجموعة',
+                      args: ['$completedSets', '$totalSets'],
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 11.sp,
@@ -867,7 +925,11 @@ class _CockpitHeaderHUD extends StatelessWidget {
                               color: Colors.white, strokeWidth: 2),
                         )
                       : Text(
-                          'إنهاء',
+                          safeTr(
+                            'workout.finishBtn',
+                            fallback: 'إنهاء',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 12.sp,
@@ -959,7 +1021,12 @@ class _GuidedExerciseCard extends StatelessWidget {
                   SizedBox(width: 8.w),
                   Expanded(
                     child: Text(
-                      'أحسنت يا بطل! تم إكمال جميع مجموعات هذا التمرين 💪',
+                      safeTr(
+                        'workout.allSetsDoneBanner',
+                        fallback:
+                            'أحسنت يا بطل! تم إكمال جميع مجموعات هذا التمرين 💪',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12.sp,
@@ -976,7 +1043,11 @@ class _GuidedExerciseCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12.r),
                     ),
                     child: Text(
-                      'مكتمل 100% ✓',
+                      safeTr(
+                        'workout.completed100',
+                        fallback: 'مكتمل 100% ✓',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 10.sp,
@@ -1072,7 +1143,8 @@ class _GuidedExerciseCard extends StatelessWidget {
                           SizedBox(width: 4.w),
                           Text(
                             isAllCompleted
-                                ? 'مكتمل 🏆'
+                                ? safeTr('workout.completedBadge',
+                                    fallback: 'مكتمل 🏆', context: context)
                                 : '$completedCount / ${item.sets.length}',
                             style: TextStyle(
                               fontFamily: 'Cairo',
@@ -1098,13 +1170,23 @@ class _GuidedExerciseCard extends StatelessWidget {
                   children: [
                     _lightChip(
                       icon: Icons.track_changes_rounded,
-                      label: 'هدف: ${ex.targetRepsRange} تكرار',
+                      label: safeTr(
+                        'workout.targetRepsChip',
+                        fallback: 'هدف: ${ex.targetRepsRange} تكرار',
+                        args: [ex.targetRepsRange],
+                        context: context,
+                      ),
                       color: const Color(0xFF0284C7),
                       bgColor: const Color(0xFFE0F2FE),
                     ),
                     _lightChip(
                       icon: Icons.timer_outlined,
-                      label: 'راحة: ${ex.restSeconds}ث',
+                      label: safeTr(
+                        'workout.restSecondsChip',
+                        fallback: 'راحة: ${ex.restSeconds}ث',
+                        args: ['${ex.restSeconds}'],
+                        context: context,
+                      ),
                       color: const Color(0xFF059669),
                       bgColor: const Color(0xFFD1FAE5),
                     ),
@@ -1117,7 +1199,12 @@ class _GuidedExerciseCard extends StatelessWidget {
                     if (ex.tempo.isNotEmpty)
                       _lightChip(
                         icon: Icons.speed_rounded,
-                        label: 'سرعة: ${ex.tempo}',
+                        label: safeTr(
+                          'workout.tempoChip',
+                          fallback: 'سرعة: ${ex.tempo}',
+                          args: [ex.tempo],
+                          context: context,
+                        ),
                         color: const Color(0xFF7C3AED),
                         bgColor: const Color(0xFFEDE9FE),
                       ),
@@ -1148,7 +1235,11 @@ class _GuidedExerciseCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'توجيه الكابتن وتكنيك الأداء 💡',
+                          safeTr(
+                            'workout.coachCuesTitle',
+                            fallback: 'توجيه الكابتن وتكنيك الأداء 💡',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 11.5.sp,
@@ -1202,7 +1293,11 @@ class _GuidedExerciseCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'تسجيل المجموعات والأوزان',
+                  safeTr(
+                    'workout.logSetsWeightsTitle',
+                    fallback: 'تسجيل المجموعات والأوزان',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 13.sp,
@@ -1211,7 +1306,12 @@ class _GuidedExerciseCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${item.sets.length} مجموعات',
+                  safeTr(
+                    'workout.setsCountBadge',
+                    fallback: '${item.sets.length} مجموعات',
+                    args: ['${item.sets.length}'],
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 11.sp,
@@ -1299,7 +1399,11 @@ class _GuidedExerciseCard extends StatelessWidget {
                         size: 15.sp, color: AppColors.newPrimaryColor),
                     SizedBox(width: 6.w),
                     Text(
-                      'إضافة مجموعة جديدة +',
+                      safeTr(
+                        'workout.addNewSetPlus',
+                        fallback: 'إضافة مجموعة جديدة +',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12.sp,
@@ -1374,35 +1478,36 @@ class _ExerciseEffortSelector extends StatelessWidget {
     this.isLightMode = true,
   });
 
-  static const _options = [
-    {
-      'key': 'easy',
-      'label': 'سهل',
-      'emoji': '😊',
-      'color': Color(0xFF10B981),
-    },
-    {
-      'key': 'moderate',
-      'label': 'متوسط',
-      'emoji': '💪',
-      'color': Color(0xFF3B82F6),
-    },
-    {
-      'key': 'hard',
-      'label': 'صعب',
-      'emoji': '🔥',
-      'color': Color(0xFFF59E0B),
-    },
-    {
-      'key': 'max_effort',
-      'label': 'أقصى',
-      'emoji': '⚡',
-      'color': Color(0xFFEF4444),
-    },
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final options = [
+      {
+        'key': 'easy',
+        'label': safeTr('workout.feelEasyShort', fallback: 'سهل', context: context),
+        'emoji': '😊',
+        'color': const Color(0xFF10B981),
+      },
+      {
+        'key': 'moderate',
+        'label': safeTr('workout.feelModerateShort',
+            fallback: 'متوسط', context: context),
+        'emoji': '💪',
+        'color': const Color(0xFF3B82F6),
+      },
+      {
+        'key': 'hard',
+        'label': safeTr('workout.feelHardShort', fallback: 'صعب', context: context),
+        'emoji': '🔥',
+        'color': const Color(0xFFF59E0B),
+      },
+      {
+        'key': 'max_effort',
+        'label':
+            safeTr('workout.feelMaxShort', fallback: 'أقصى', context: context),
+        'emoji': '⚡',
+        'color': const Color(0xFFEF4444),
+      },
+    ];
     return Container(
       margin: EdgeInsets.only(top: 4.h),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
@@ -1431,7 +1536,11 @@ class _ExerciseEffortSelector extends StatelessWidget {
               ),
               SizedBox(width: 6.w),
               Text(
-                'تقييم المجهود في هذا التمرين:',
+                safeTr(
+                  'workout.effortRatingLabel',
+                  fallback: 'تقييم المجهود في هذا التمرين:',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 11.5.sp,
@@ -1445,7 +1554,7 @@ class _ExerciseEffortSelector extends StatelessWidget {
           ),
           SizedBox(height: 8.h),
           Row(
-            children: _options.map((opt) {
+            children: options.map((opt) {
               final isSel = currentRating == opt['key'];
               final color = opt['color'] as Color;
               return Expanded(
@@ -1623,7 +1732,8 @@ class _FocusExerciseCard extends StatelessWidget {
                           ],
                           Text(
                             isAllCompleted
-                                ? 'مكتمل 🏆'
+                                ? safeTr('workout.completedBadge',
+                                    fallback: 'مكتمل 🏆', context: context)
                                 : '$completedCount / ${item.sets.length}',
                             style: TextStyle(
                               fontFamily: 'Cairo',
@@ -1651,12 +1761,22 @@ class _FocusExerciseCard extends StatelessWidget {
                         children: [
                           _darkChip(
                             icon: Icons.track_changes_rounded,
-                            label: 'هدف: ${ex.targetRepsRange} تكرار',
+                            label: safeTr(
+                              'workout.targetRepsChip',
+                              fallback: 'هدف: ${ex.targetRepsRange} تكرار',
+                              args: [ex.targetRepsRange],
+                              context: context,
+                            ),
                             color: const Color(0xFF38BDF8),
                           ),
                           _darkChip(
                             icon: Icons.timer_outlined,
-                            label: 'راحة: ${ex.restSeconds}ث',
+                            label: safeTr(
+                              'workout.restSecondsChip',
+                              fallback: 'راحة: ${ex.restSeconds}ث',
+                              args: ['${ex.restSeconds}'],
+                              context: context,
+                            ),
                             color: const Color(0xFF10B981),
                           ),
                           _darkChip(
@@ -1700,7 +1820,11 @@ class _FocusExerciseCard extends StatelessWidget {
                                   size: 13.sp, color: const Color(0xFFF59E0B)),
                               SizedBox(width: 4.w),
                               Text(
-                                'التكنيك',
+                                safeTr(
+                                  'workout.techniqueLabel',
+                                  fallback: 'التكنيك',
+                                  context: context,
+                                ),
                                 style: TextStyle(
                                   fontFamily: 'Cairo',
                                   fontSize: 10.5.sp,
@@ -1784,7 +1908,11 @@ class _FocusExerciseCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'المجموعات التدريبية',
+                  safeTr(
+                    'workout.trainingSetsTitle',
+                    fallback: 'المجموعات التدريبية',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 12.5.sp,
@@ -1793,7 +1921,12 @@ class _FocusExerciseCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${item.sets.length} مجموعات',
+                  safeTr(
+                    'workout.setsCountBadge',
+                    fallback: '${item.sets.length} مجموعات',
+                    args: ['${item.sets.length}'],
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 11.sp,
@@ -1881,7 +2014,11 @@ class _FocusExerciseCard extends StatelessWidget {
                         size: 14.sp, color: const Color(0xFF38BDF8)),
                     SizedBox(width: 6.w),
                     Text(
-                      'إضافة مجموعة جديدة',
+                      safeTr(
+                        'workout.addNewSet',
+                        fallback: 'إضافة مجموعة جديدة',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12.sp,
@@ -2030,7 +2167,12 @@ class _FocusSetRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8.r),
                 ),
                 child: Text(
-                  'المجموعة ${setLog.setNumber}',
+                  safeTr(
+                    'workout.setNumberTitle',
+                    fallback: 'المجموعة ${setLog.setNumber}',
+                    args: ['${setLog.setNumber}'],
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     color: Colors.white,
@@ -2055,7 +2197,13 @@ class _FocusSetRow extends StatelessWidget {
                               behavior: SnackBarBehavior.floating,
                               backgroundColor: const Color(0xFF1E293B),
                               content: Text(
-                                'تم نسخ السابق (${prev.weight} كجم × ${prev.reps}) ✅',
+                                safeTr(
+                                  'workout.copiedPrevToast',
+                                  fallback:
+                                      'تم نسخ السابق (${prev.weight} كجم × ${prev.reps}) ✅',
+                                  args: ['${prev.weight}', '${prev.reps}'],
+                                  context: context,
+                                ),
                                 style: const TextStyle(
                                     fontFamily: 'Cairo', color: Colors.white),
                               ),
@@ -2083,7 +2231,13 @@ class _FocusSetRow extends StatelessWidget {
                               SizedBox(width: 4.w),
                               Flexible(
                                 child: Text(
-                                  'السابق: ${prev.weight} × ${prev.reps}',
+                                  safeTr(
+                                    'workout.prevShort',
+                                    fallback:
+                                        'السابق: ${prev.weight} × ${prev.reps}',
+                                    args: ['${prev.weight}', '${prev.reps}'],
+                                    context: context,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -2114,7 +2268,11 @@ class _FocusSetRow extends StatelessWidget {
                   iconSize: 18.sp,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  tooltip: 'حذف المجموعة',
+                  tooltip: safeTr(
+                    'workout.deleteSetTooltip',
+                    fallback: 'حذف المجموعة',
+                    context: context,
+                  ),
                 ),
                 SizedBox(width: 10.w),
               ],
@@ -2171,7 +2329,11 @@ class _FocusSetRow extends StatelessWidget {
                       ),
                       SizedBox(width: 5.w),
                       Text(
-                        isDone ? 'تمت' : 'إكمال',
+                        isDone
+                            ? safeTr('workout.setDoneBtn',
+                                fallback: 'تمت', context: context)
+                            : safeTr('workout.setCompleteBtn',
+                                fallback: 'إكمال', context: context),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 12.sp,
@@ -2199,9 +2361,11 @@ class _FocusSetRow extends StatelessWidget {
               Expanded(
                 child: _proController(
                   context: context,
-                  title: 'الوزن (كجم)',
+                  title: safeTr('workout.weightKgTitle',
+                      fallback: 'الوزن (كجم)', context: context),
                   displayValue: '${setLog.weight}',
-                  unit: 'كجم',
+                  unit: safeTr('common.kgUnit',
+                      fallback: 'كجم', context: context),
                   stepValue: 2.5,
                   isWeight: true,
                   numericDouble: setLog.weight,
@@ -2222,9 +2386,11 @@ class _FocusSetRow extends StatelessWidget {
               Expanded(
                 child: _proController(
                   context: context,
-                  title: 'التكرارات',
+                  title: safeTr('workout.repsLabel',
+                      fallback: 'التكرارات', context: context),
                   displayValue: '${setLog.reps}',
-                  unit: 'تكرار',
+                  unit: safeTr('workout.repsLabel',
+                      fallback: 'تكرار', context: context),
                   stepValue: 1.0,
                   isWeight: false,
                   numericInt: setLog.reps,
@@ -2343,7 +2509,11 @@ class _FocusSetRow extends StatelessWidget {
                     HapticFeedback.lightImpact();
                     _showDirectEditSheet(
                       context,
-                      title: isWeight ? 'تعديل الوزن (كجم)' : 'تعديل التكرار',
+                      title: isWeight
+                          ? safeTr('workout.editWeightTitle',
+                              fallback: 'تعديل الوزن (كجم)', context: context)
+                          : safeTr('workout.editRepsTitle',
+                              fallback: 'تعديل التكرار', context: context),
                       initialValue: isWeight
                           ? (numericDouble ?? 0.0)
                           : (numericInt?.toDouble() ?? 0.0),
@@ -2529,7 +2699,11 @@ class _QuickValueEditSheet extends StatelessWidget {
               decoration: InputDecoration(
                 filled: true,
                 fillColor: const Color(0xFF0F172A),
-                hintText: isWeight ? '0.0 كجم' : '0 تكرار',
+                hintText: isWeight
+                    ? safeTr('workout.weightHint',
+                        fallback: '0.0 كجم', context: context)
+                    : safeTr('workout.repsHint',
+                        fallback: '0 تكرار', context: context),
                 hintStyle: TextStyle(
                   color: Colors.grey[600],
                   fontFamily: 'Cairo',
@@ -2586,7 +2760,11 @@ class _QuickValueEditSheet extends StatelessWidget {
                 elevation: 0,
               ),
               child: Text(
-                'تأكيد وحفظ',
+                safeTr(
+                  'workout.confirmAndSave',
+                  fallback: 'تأكيد وحفظ',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 14.sp,
@@ -2774,8 +2952,12 @@ class _FloatingRestTimerBar extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   isLongRest
-                                      ? 'راحة بين التمارين ⏱️'
-                                      : 'وقت الراحة ⏱️',
+                                      ? safeTr('workout.restBetweenExTitle',
+                                          fallback: 'راحة بين التمارين ⏱️',
+                                          context: context)
+                                      : safeTr('workout.restTimerTitle',
+                                          fallback: 'وقت الراحة ⏱️',
+                                          context: context),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -2797,7 +2979,9 @@ class _FloatingRestTimerBar extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(4.r),
                                   ),
                                   child: Text(
-                                    'راحة كبرى',
+                                    safeTr('workout.majorRestBadge',
+                                        fallback: 'راحة كبرى',
+                                        context: context),
                                     style: TextStyle(
                                       fontFamily: 'Cairo',
                                       fontSize: 8.5.sp,
@@ -2852,7 +3036,8 @@ class _FloatingRestTimerBar extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            'تخطي',
+                            safeTr('workout.skipBtn',
+                                fallback: 'تخطي', context: context),
                             style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 12.sp,
@@ -2874,15 +3059,27 @@ class _FloatingRestTimerBar extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: _btnRestPill(label: '-15 ثانية', onTap: onMinus15),
+                      child: _btnRestPill(
+                        label: safeTr('workout.minus15s',
+                            fallback: '-15 ثانية', context: context),
+                        onTap: onMinus15,
+                      ),
                     ),
                     SizedBox(width: 6.w),
                     Expanded(
-                      child: _btnRestPill(label: '+15 ثانية', onTap: onAdd15),
+                      child: _btnRestPill(
+                        label: safeTr('workout.plus15s',
+                            fallback: '+15 ثانية', context: context),
+                        onTap: onAdd15,
+                      ),
                     ),
                     SizedBox(width: 6.w),
                     Expanded(
-                      child: _btnRestPill(label: '+30 ثانية', onTap: onAdd30),
+                      child: _btnRestPill(
+                        label: safeTr('workout.plus30s',
+                            fallback: '+30 ثانية', context: context),
+                        onTap: onAdd30,
+                      ),
                     ),
                   ],
                 ),
@@ -3002,8 +3199,11 @@ class _RestCompletedBanner extends StatelessWidget {
               children: [
                 Text(
                   isLongRest
-                      ? '🏆 انتهت الراحة الكبيرة!'
-                      : '⚡ انتهى وقت الراحة!',
+                      ? safeTr('workout.majorRestEnded',
+                          fallback: '🏆 انتهت الراحة الكبيرة!',
+                          context: context)
+                      : safeTr('workout.restEnded',
+                          fallback: '⚡ انتهى وقت الراحة!', context: context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -3014,7 +3214,10 @@ class _RestCompletedBanner extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  targetName ?? 'حان وقت المجموعة التالية!',
+                  targetName ??
+                      safeTr('workout.nextSetUpHint',
+                          fallback: 'حان وقت المجموعة التالية!',
+                          context: context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -3048,7 +3251,7 @@ class _RestCompletedBanner extends StatelessWidget {
               elevation: 4,
             ),
             child: Text(
-              'جاهز! 💪',
+              safeTr('workout.readyBtn', fallback: 'جاهز! 💪', context: context),
               style: TextStyle(
                 fontFamily: 'Cairo',
                 fontSize: 12.sp,
@@ -3076,48 +3279,15 @@ class _RestCompletedBanner extends StatelessWidget {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// 6. EXERCISE TECHNIQUE & VIDEO GUIDE SHEET (شيت استعراض التكنيك والفيديو)
 /// ═══════════════════════════════════════════════════════════════════════════════
-class _ExerciseGuideSheet extends StatefulWidget {
+class _ExerciseGuideSheet extends StatelessWidget {
   final ExerciseModel exercise;
 
   const _ExerciseGuideSheet({required this.exercise});
 
   @override
-  State<_ExerciseGuideSheet> createState() => _ExerciseGuideSheetState();
-}
-
-class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
-  YoutubePlayerController? _youtubeController;
-
-  @override
-  void initState() {
-    super.initState();
-    final url = widget.exercise.videoGuideUrl;
-    if (url != null && url.isNotEmpty) {
-      final videoId = YoutubePlayer.convertUrlToId(url);
-      if (videoId != null && videoId.isNotEmpty) {
-        _youtubeController = YoutubePlayerController(
-          initialVideoId: videoId,
-          flags: const YoutubePlayerFlags(
-            autoPlay: false,
-            mute: false,
-            disableDragSeek: false,
-            loop: false,
-            forceHD: true,
-          ),
-        );
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _youtubeController?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final ex = widget.exercise;
+    final ex = exercise;
+    final videoUrl = ex.videoGuideUrl?.trim() ?? '';
 
     return Container(
       constraints: BoxConstraints(maxHeight: 0.85.sh),
@@ -3131,7 +3301,6 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Drag handle
           Container(
             width: 40.w,
             height: 4.h,
@@ -3172,44 +3341,14 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Video Player (if available)
-                  if (_youtubeController != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16.r),
-                      child: YoutubePlayer(
-                        controller: _youtubeController!,
-                        showVideoProgressIndicator: true,
-                        progressColors: const ProgressBarColors(
-                          playedColor: Color(0xFF10B981),
-                          handleColor: Color(0xFF10B981),
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: 14.h),
-                  ] else if (ex.videoGuideUrl != null &&
-                      ex.videoGuideUrl!.isNotEmpty) ...[
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        final uri = Uri.parse(ex.videoGuideUrl!);
-                        if (await canLaunchUrl(uri)) {
-                          await launchUrl(uri,
-                              mode: LaunchMode.externalApplication);
-                        }
-                      },
-                      icon: const Icon(Icons.open_in_new_rounded),
-                      label: const Text('فتح فيديو التكنيك الخارجي'),
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: Size.zero,
-                        backgroundColor: const Color(0xFF38BDF8),
-                        foregroundColor: Colors.white,
-                        padding: EdgeInsets.symmetric(vertical: 10.h),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.r)),
-                      ),
+                  if (videoUrl.isNotEmpty) ...[
+                    UniversalInlineVideoPlayer(
+                      videoUrl: videoUrl,
+                      exerciseName: ex.name,
+                      isLightMode: false,
                     ),
                     SizedBox(height: 14.h),
                   ] else ...[
-                    // خيار البحث الذكي الفوري في يوتيوب في حال لم يضع الكابتن رابطاً
                     InkWell(
                       onTap: () async {
                         final query = '${ex.name} form tutorial';
@@ -3217,7 +3356,7 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
                             'https://www.youtube.com/results?search_query=${Uri.encodeComponent(query)}');
                         if (await canLaunchUrl(uri)) {
                           await launchUrl(uri,
-                              mode: LaunchMode.externalApplication);
+                              mode: LaunchMode.inAppBrowserView);
                         }
                       },
                       borderRadius: BorderRadius.circular(12.r),
@@ -3239,7 +3378,12 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
                                 color: Color(0xFFEF4444), size: 18),
                             SizedBox(width: 8.w),
                             Text(
-                              'بحث عن فيديو تكنيك التمرين في YouTube 🔍',
+                              safeTr(
+                                'workout.searchYoutubeTech',
+                                fallback:
+                                    'بحث عن فيديو تكنيك التمرين في YouTube 🔍',
+                                context: context,
+                              ),
                               style: TextStyle(
                                 fontFamily: 'Cairo',
                                 fontSize: 11.5.sp,
@@ -3275,7 +3419,11 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
                                   color: const Color(0xFFF59E0B), size: 18.sp),
                               SizedBox(width: 8.w),
                               Text(
-                                'نصيحة الكوتش للتكنيك',
+                                safeTr(
+                                  'workout.coachTechTipTitle',
+                                  fallback: 'نصيحة الكوتش للتكنيك',
+                                  context: context,
+                                ),
                                 style: TextStyle(
                                   fontFamily: 'Cairo',
                                   fontSize: 13.sp,
@@ -3313,7 +3461,11 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'مواصفات التمرين المستهدفة',
+                          safeTr(
+                            'workout.targetSpecsTitle',
+                            fallback: 'مواصفات التمرين المستهدفة',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 13.sp,
@@ -3325,11 +3477,28 @@ class _ExerciseGuideSheetState extends State<_ExerciseGuideSheet> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            _specPill('التكرار المستهدف', ex.targetRepsRange),
                             _specPill(
-                                'الراحة الموصى بها', '${ex.restSeconds}ث'),
-                            _specPill('جهد RIR', '${ex.rir}'),
-                            _specPill('سرعة Tempo', ex.tempo),
+                              safeTr('workout.specTargetReps',
+                                  fallback: 'التكرار المستهدف',
+                                  context: context),
+                              ex.targetRepsRange,
+                            ),
+                            _specPill(
+                              safeTr('workout.specRecRest',
+                                  fallback: 'الراحة الموصى بها',
+                                  context: context),
+                              '${ex.restSeconds}${safeTr('common.secondsShort', fallback: 'ث', context: context)}',
+                            ),
+                            _specPill(
+                              safeTr('workout.specRir',
+                                  fallback: 'جهد RIR', context: context),
+                              '${ex.rir}',
+                            ),
+                            _specPill(
+                              safeTr('workout.specTempo',
+                                  fallback: 'سرعة Tempo', context: context),
+                              ex.tempo,
+                            ),
                           ],
                         ),
                       ],
@@ -3443,7 +3612,11 @@ class _WorkoutCelebrationModal extends StatelessWidget {
           SizedBox(height: 12.h),
 
           Text(
-            'عاش يا بطل! أداء استثنائي اليوم 💪',
+            safeTr(
+              'workout.awesomeTodaySummary',
+              fallback: 'عاش يا بطل! أداء استثنائي اليوم 💪',
+              context: context,
+            ),
             style: TextStyle(
               fontFamily: 'Cairo',
               fontSize: 18.sp,
@@ -3453,7 +3626,19 @@ class _WorkoutCelebrationModal extends StatelessWidget {
           ),
           SizedBox(height: 6.h),
           Text(
-            'ملخص إنجازك في جلسة اليوم التدريبية',
+            completedSets == 0
+                ? safeTr(
+                    'workout.finishAnytimeHint',
+                    fallback:
+                        'يمكنك إنهاء تمرين اليوم مباشرة والانتقال لليوم التالي بدون الحاجة لتحديد كل التمارين.',
+                    context: context,
+                  )
+                : safeTr(
+                    'workout.sessionSummarySub',
+                    fallback: 'ملخص إنجازك في جلسة اليوم التدريبية',
+                    context: context,
+                  ),
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'Cairo',
               fontSize: 12.sp,
@@ -3469,7 +3654,8 @@ class _WorkoutCelebrationModal extends StatelessWidget {
                 child: _metricCard(
                   icon: Icons.timer_outlined,
                   color: const Color(0xFF38BDF8),
-                  title: 'الوقت المستغرق',
+                  title: safeTr('workout.statTimeSpent',
+                      fallback: 'الوقت المستغرق', context: context),
                   val: elapsedTime,
                 ),
               ),
@@ -3478,8 +3664,10 @@ class _WorkoutCelebrationModal extends StatelessWidget {
                 child: _metricCard(
                   icon: Icons.fitness_center_rounded,
                   color: const Color(0xFF10B981),
-                  title: 'الحجم المرفوع',
-                  val: '${totalVolume.toInt()} كجم',
+                  title: safeTr('workout.statVolumeLifted',
+                      fallback: 'الحجم المرفوع', context: context),
+                  val:
+                      '${totalVolume.toInt()} ${safeTr('common.kgUnit', fallback: 'كجم', context: context)}',
                 ),
               ),
             ],
@@ -3491,7 +3679,8 @@ class _WorkoutCelebrationModal extends StatelessWidget {
                 child: _metricCard(
                   icon: Icons.check_circle_outline_rounded,
                   color: const Color(0xFFF59E0B),
-                  title: 'المجموعات المنجزة',
+                  title: safeTr('workout.statSetsDone',
+                      fallback: 'المجموعات المنجزة', context: context),
                   val: '$completedSets / $totalSets',
                 ),
               ),
@@ -3500,7 +3689,8 @@ class _WorkoutCelebrationModal extends StatelessWidget {
                 child: _metricCard(
                   icon: Icons.sports_gymnastics_rounded,
                   color: const Color(0xFFA855F7),
-                  title: 'التمارين المكتملة',
+                  title: safeTr('workout.statExDone',
+                      fallback: 'التمارين المكتملة', context: context),
                   val: '$completedExercises / $totalExercises',
                 ),
               ),
@@ -3537,7 +3727,11 @@ class _WorkoutCelebrationModal extends StatelessWidget {
                         const Icon(Icons.cloud_upload_rounded),
                         SizedBox(width: 8.w),
                         Text(
-                          'حفظ الجلسة وإتمام الإنجاز 🚀',
+                          safeTr(
+                            'workout.finishAndAdvanceBtn',
+                            fallback: 'إنهاء اليوم والانتقال لليوم التالي 🚀',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 14.sp,
@@ -3555,7 +3749,11 @@ class _WorkoutCelebrationModal extends StatelessWidget {
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
-              'الرجوع لمتابعة التمرين',
+              safeTr(
+                'workout.backToContinueWorkout',
+                fallback: 'الرجوع لمتابعة التمرين',
+                context: context,
+              ),
               style: TextStyle(
                 fontFamily: 'Cairo',
                 fontSize: 12.5.sp,

@@ -29,23 +29,42 @@ class DietPlanModel {
     this.meals = const [],
   });
 
-  factory DietPlanModel.fromJson(Map<String, dynamic> json, {List<MealModel> meals = const []}) {
+  factory DietPlanModel.fromJson(
+    Map<String, dynamic> json, {
+    List<MealModel> meals = const [],
+  }) {
+    List<MealModel> resolvedMeals = meals;
+    if (resolvedMeals.isEmpty && json['meals'] is List) {
+      resolvedMeals = (json['meals'] as List)
+          .whereType<Map>()
+          .map((m) => MealModel.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    }
+
     return DietPlanModel(
-      id: json['id'] as String,
-      traineeId: json['trainee_id'] as String? ?? '',
-      coachId: json['coach_id'] as String? ?? '',
-      planType: json['plan_type'] as String? ?? 'Moderate Carb Day',
+      id: json['id']?.toString() ?? '',
+      traineeId: json['trainee_id']?.toString() ?? '',
+      coachId: json['coach_id']?.toString() ?? '',
+      planType: json['plan_type']?.toString() ?? 'Moderate Carb Day',
       targetCalories: (json['target_calories'] as num?)?.toDouble() ?? 2000.0,
       targetProtein: (json['target_protein'] as num?)?.toDouble() ?? 150.0,
       targetCarbs: (json['target_carbs'] as num?)?.toDouble() ?? 200.0,
       targetFats: (json['target_fats'] as num?)?.toDouble() ?? 60.0,
-      waterTargetLiters: (json['water_target_liters'] as num?)?.toDouble() ?? 4.0,
-      coachInstructions: json['coach_instructions'] as String?,
+      waterTargetLiters:
+          (json['water_target_liters'] as num?)?.toDouble() ?? 4.0,
+      coachInstructions: json['coach_instructions']?.toString(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
-      meals: meals,
+      meals: resolvedMeals,
     );
+  }
+
+  /// Serializes diet plan with nested meals and ingredients for local caching.
+  Map<String, dynamic> toCacheJson() {
+    final map = toJson();
+    map['meals'] = meals.map((m) => m.toCacheJson()).toList();
+    return map;
   }
 
   Map<String, dynamic> toJson() {

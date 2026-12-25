@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:async';
 import '../../../core/common/notification_model.dart';
 import '../../../core/common/notification_type_enum.dart';
+import '../../../core/utils/safe_tr.dart';
 import '../services/local_notification_service.dart';
 import '../services/notification_repository.dart';
 import '../../../core/services/notification_service.dart';
@@ -40,8 +41,15 @@ class NotificationCubit extends Cubit<NotificationState> {
 
           emit(NotificationReceived(notification: notification));
         } catch (e) {
-          emit(NotificationError(
-              message: 'فشل في استقبال الإشعار: ${e.toString()}'));
+          emit(
+            NotificationError(
+              message: safeTr(
+                'notif.operationFailed',
+                fallback: 'فشل في استقبال الإشعار: ${e.toString()}',
+                args: [e.toString()],
+              ),
+            ),
+          );
         }
       },
       onError: (error) {
@@ -109,8 +117,15 @@ class NotificationCubit extends Cubit<NotificationState> {
         settings: settings,
       ));
     } catch (e) {
-      emit(NotificationError(
-          message: 'فشل في تحميل الإشعارات: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في تحميل الإشعارات: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -128,7 +143,15 @@ class NotificationCubit extends Cubit<NotificationState> {
 
       emit(NotificationReceived(notification: notification));
     } catch (e) {
-      emit(NotificationError(message: 'فشل في إضافة الإشعار: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في إضافة الإشعار: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -158,7 +181,15 @@ class NotificationCubit extends Cubit<NotificationState> {
 
       _addNotificationToState(scheduledNotification);
     } catch (e) {
-      emit(NotificationError(message: 'فشل في جدولة الإشعار: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في جدولة الإشعار: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -182,8 +213,15 @@ class NotificationCubit extends Cubit<NotificationState> {
         ));
       }
     } catch (e) {
-      emit(NotificationError(
-          message: 'فشل في تحديث حالة الإشعار: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في تحديث حالة الإشعار: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -205,8 +243,15 @@ class NotificationCubit extends Cubit<NotificationState> {
         ));
       }
     } catch (e) {
-      emit(NotificationError(
-          message: 'فشل في تحديث الإشعارات: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في تحديث الإشعارات: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -231,7 +276,15 @@ class NotificationCubit extends Cubit<NotificationState> {
         ));
       }
     } catch (e) {
-      emit(NotificationError(message: 'فشل في حذف الإشعار: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في حذف الإشعار: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -250,7 +303,15 @@ class NotificationCubit extends Cubit<NotificationState> {
         ));
       }
     } catch (e) {
-      emit(NotificationError(message: 'فشل في مسح الإشعارات: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في مسح الإشعارات: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -269,16 +330,26 @@ class NotificationCubit extends Cubit<NotificationState> {
         await _sendSubscriptionExpiringNotification(difference, userId);
       }
     } catch (e) {
-      emit(NotificationError(
-          message: 'فشل في فحص حالة الاشتراك: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في فحص حالة الاشتراك: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
   Future _sendSubscriptionExpiredNotification(String userId) async {
     final notification = NotificationModel(
       id: 'subscription_expired_${DateTime.now().millisecondsSinceEpoch}',
-      title: '⚠️ انتهى اشتراكك',
-      body: 'لقد انتهت صلاحية اشتراكك. يرجى تجديد الاشتراك للمتابعة.',
+      title: safeTr('notif.subExpiredTitle', fallback: '⚠️ انتهى اشتراكك'),
+      body: safeTr(
+        'notif.subExpiredBody',
+        fallback: 'لقد انتهت صلاحية اشتراكك. يرجى تجديد الاشتراك للمتابعة.',
+      ),
       type: NotificationType.subscriptionExpiry,
       createdAt: DateTime.now(),
       isRead: false,
@@ -294,11 +365,21 @@ class NotificationCubit extends Cubit<NotificationState> {
 
   Future _sendSubscriptionExpiringNotification(
       int daysLeft, String userId) async {
+    final dayUnit = daysLeft == 1
+        ? safeTr('common.dayLabel', fallback: 'يوم')
+        : safeTr('common.daysLabel', fallback: 'أيام');
+    final daysStr = '$daysLeft $dayUnit';
     final notification = NotificationModel(
       id: 'subscription_expiring_${daysLeft}_${DateTime.now().millisecondsSinceEpoch}',
-      title: '⏰ تنتهي صلاحية اشتراكك قريباً',
-      body:
-          'سينتهي اشتراكك خلال $daysLeft ${daysLeft == 1 ? 'يوم' : 'أيام'}. جدد اشتراكك الآن!',
+      title: safeTr(
+        'notif.subExpiringTitle',
+        fallback: '⏰ تنتهي صلاحية اشتراكك قريباً',
+      ),
+      body: safeTr(
+        'notif.subExpiringBody',
+        fallback: 'سينتهي اشتراكك خلال $daysStr. جدد اشتراكك الآن!',
+        args: [daysStr],
+      ),
       type: NotificationType.subscriptionExpiry,
       createdAt: DateTime.now(),
       isRead: false,
@@ -318,8 +399,12 @@ class NotificationCubit extends Cubit<NotificationState> {
     try {
       final generalNotification = NotificationModel(
         id: 'test_general_${DateTime.now().millisecondsSinceEpoch}',
-        title: '🔔 اختبار الإشعار العام',
-        body: 'هذا إشعار تجريبي للتأكد من عمل النظام',
+        title: safeTr('notif.testGeneralTitle',
+            fallback: '🔔 اختبار الإشعار العام'),
+        body: safeTr(
+          'notif.testGeneralBody',
+          fallback: 'هذا إشعار تجريبي للتأكد من عمل النظام',
+        ),
         type: NotificationType.system,
         createdAt: DateTime.now(),
         isRead: false,
@@ -329,8 +414,12 @@ class NotificationCubit extends Cubit<NotificationState> {
 
       final subscriptionNotification = NotificationModel(
         id: 'test_subscription_${DateTime.now().millisecondsSinceEpoch}',
-        title: '⚠️ اختبار إشعار الاشتراك',
-        body: 'هذا اختبار لإشعارات انتهاء الاشتراك',
+        title:
+            safeTr('notif.testSubTitle', fallback: '⚠️ اختبار إشعار الاشتراك'),
+        body: safeTr(
+          'notif.testSubBody',
+          fallback: 'هذا اختبار لإشعارات انتهاء الاشتراك',
+        ),
         type: NotificationType.subscriptionExpiry,
         createdAt: DateTime.now(),
         isRead: false,
@@ -338,11 +427,24 @@ class NotificationCubit extends Cubit<NotificationState> {
 
       await addNotification(subscriptionNotification);
 
-      emit(const NotificationSent(
-          message: 'تم إرسال الإشعارات التجريبية بنجاح'));
+      emit(
+        NotificationSent(
+          message: safeTr(
+            'notif.testSentSuccess',
+            fallback: 'تم إرسال الإشعارات التجريبية بنجاح',
+          ),
+        ),
+      );
     } catch (e) {
-      emit(NotificationError(
-          message: 'فشل في إرسال الإشعارات التجريبية: ${e.toString()}'));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.testSentFailed',
+            fallback: 'فشل في إرسال الإشعارات التجريبية: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 
@@ -396,14 +498,27 @@ class NotificationCubit extends Cubit<NotificationState> {
       );
 
       // تحديث الحالة لإظهار أنه تم إرسال الإشعار
-      emit(const NotificationSent(message: 'تم إرسال إشعار انتهاء الاشتراك'));
+      emit(
+        NotificationSent(
+          message: safeTr(
+            'notif.subSentSuccess',
+            fallback: 'تم إرسال إشعار انتهاء الاشتراك',
+          ),
+        ),
+      );
 
       // تحميل الإشعارات المحدثة
       await loadNotifications();
     } catch (e) {
-      emit(NotificationError(
-        message: 'فشل في إرسال إشعار انتهاء الاشتراك: ${e.toString()}',
-      ));
+      emit(
+        NotificationError(
+          message: safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في إرسال إشعار انتهاء الاشتراك: ${e.toString()}',
+            args: [e.toString()],
+          ),
+        ),
+      );
     }
   }
 

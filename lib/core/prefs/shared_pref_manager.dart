@@ -29,8 +29,7 @@ class SharedPreferencesHelper {
       final prefs = await SharedPreferences.getInstance();
       final result = await prefs.setString(key, value);
       if (result) {
-      } else {
-      }
+      } else {}
     } catch (e) {
       rethrow;
     }
@@ -66,11 +65,40 @@ class SharedPreferencesHelper {
       await BackgroundTaskService.cancel();
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
+    // Selective removal: preserve persistent admin workout template library
+    // keys (coach_custom_workout_templates_v2, coach_hidden_templates_v2,
+    // coach_pending_template_sync_v2) and app language across logout/login.
     await prefs.remove(AppConstants.token);
     await prefs.remove(AppConstants.userId);
     await prefs.remove(AppConstants.userRole);
     await prefs.remove(AppConstants.userDiet);
     await prefs.remove(AppConstants.dataCompleted);
+    await prefs.remove('is_real_admin');
     await prefs.remove('last_follow_up_notification_time');
+    await prefs.remove('cached_new_trainees_v1');
+    await prefs.remove('cached_all_trainees_v1');
+    await prefs.remove('cached_expiring_trainees_v1');
+    await prefs.remove(AppConstants.trainerId);
+    await prefs.remove(AppConstants.trainerName);
+    await prefs.remove(AppConstants.trainerEmail);
+    await prefs.remove('team_ar_ai_flags_snapshot_v1');
+
+    // Purge per-user private food scanner, hydration, and AI coach caches on logout
+    // so the next account on the same device never sees previous private records.
+    final privateKeys = prefs
+        .getKeys()
+        .where(
+          (k) =>
+              k.startsWith('food_scan_history_v1_') ||
+              k.startsWith('food_scan_coach_cache_v1_') ||
+              k.startsWith('team_ar_hydration_v1_') ||
+              k.startsWith('hydration_logs_v1_') ||
+              k.startsWith('coach_ai_style_') ||
+              k.startsWith('coach_ai_welcome_sent_'),
+        )
+        .toList();
+    for (final k in privateKeys) {
+      await prefs.remove(k);
+    }
   }
 }

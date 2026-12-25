@@ -1,4 +1,5 @@
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -71,7 +72,13 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
 
     try {
       DateTime endDate = DateTime.parse(widget.endDate!);
-      return 'انتهى في: ${endDate.day}/${endDate.month}/${endDate.year}';
+      final dateStr = '${endDate.day}/${endDate.month}/${endDate.year}';
+      return safeTr(
+        'sub.expiredOn',
+        fallback: 'انتهى في: $dateStr',
+        args: [dateStr],
+        context: context,
+      );
     } catch (e) {
       return '';
     }
@@ -143,7 +150,8 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
                             SizedBox(height: 30.h),
                             // عنوان رئيسي
                             Text(
-                              'انتهت العضوية',
+                              safeTr('sub.membershipExpiredTitle',
+                                  fallback: 'انتهت العضوية', context: context),
                               style: TextStyle(
                                 fontSize: 28.sp,
                                 fontWeight: FontWeight.bold,
@@ -180,7 +188,12 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
                                 ),
                               ),
                               child: Text(
-                                'عذراً، لقد انتهت صلاحية عضويتك ولن تتمكن من استخدام التطبيق حتى تجديد العضوية.',
+                                safeTr(
+                                  'sub.membershipExpiredBody',
+                                  fallback:
+                                      'عذراً، لقد انتهت صلاحية عضويتك ولن تتمكن من استخدام التطبيق حتى تجديد العضوية.',
+                                  context: context,
+                                ),
                                 style: TextStyle(
                                   fontSize: 16.sp,
                                   color: AppColors.grey,
@@ -217,7 +230,9 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
                                     ),
                                     SizedBox(width: 8.w),
                                     Text(
-                                      'إغلاق التطبيق',
+                                      safeTr('sub.closeAppTitle',
+                                          fallback: 'إغلاق التطبيق',
+                                          context: context),
                                       style: TextStyle(
                                         fontSize: 16.sp,
                                         fontWeight: FontWeight.w600,
@@ -241,7 +256,9 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
                               child: Column(
                                 children: [
                                   Text(
-                                    'تحتاج مساعدة؟',
+                                    safeTr('sub.needHelp',
+                                        fallback: 'تحتاج مساعدة؟',
+                                        context: context),
                                     style: TextStyle(
                                       fontSize: 14.sp,
                                       fontWeight: FontWeight.w600,
@@ -256,7 +273,9 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
                                       // فتح صفحة الدعم
                                     },
                                     child: Text(
-                                      'تواصل مع فريق الدعم',
+                                      safeTr('sub.contactSupportTeam',
+                                          fallback: 'تواصل مع فريق الدعم',
+                                          context: context),
                                       style: TextStyle(
                                         fontSize: 12.sp,
                                         color: AppColors.newPrimaryColor,
@@ -286,38 +305,44 @@ class _SubscriptionExpiredScreenState extends State<SubscriptionExpiredScreen>
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text(
-          'إغلاق التطبيق',
-          style: TextStyle(
+        title: Text(
+          safeTr('sub.closeAppTitle',
+              fallback: 'إغلاق التطبيق', context: context),
+          style: const TextStyle(
             fontFamily: "Cairo",
             fontWeight: FontWeight.w600,
           ),
         ),
-        content: const Text(
-          'هل أنت متأكد من رغبتك في إغلاق التطبيق؟',
-          style: TextStyle(
+        content: Text(
+          safeTr(
+            'sub.closeAppConfirm',
+            fallback: 'هل أنت متأكد من رغبتك في إغلاق التطبيق؟',
+            context: context,
+          ),
+          style: const TextStyle(
             fontFamily: "Cairo",
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'إلغاء',
-              style: TextStyle(
+            child: Text(
+              safeTr('common.cancel', fallback: 'إلغاء', context: context),
+              style: const TextStyle(
                 fontFamily: "Cairo",
               ),
             ),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
+              await SharedPreferencesHelper.removeAll();
+              if (!context.mounted) return;
               Navigator.pop(context);
-              SharedPreferencesHelper.removeAll();
               SubscriptionService.closeApp();
             },
-            child: const Text(
-              'إغلاق',
-              style: TextStyle(
+            child: Text(
+              safeTr('common.close', fallback: 'إغلاق', context: context),
+              style: const TextStyle(
                 fontFamily: "Cairo",
                 color: Colors.red,
               ),

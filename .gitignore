@@ -55,3 +55,36 @@ flutter_*.log
 # Backups and caches
 .yoyo/
 scratch/
+
+# Release secrets: NEVER commit (signing keys, Apple certs/keys, env files)
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+*.certSigningRequest
+.env
+.env.*
+**/.env
+supabase/.temp/
+supabase/.branches/
+
+# Local scratch/debug dumps (may contain real trainee data) - never commit
+/live_data.json
+/non_day1.json
+/search_results.txt
+
+# Internal AI Workspace, Guidelines & Local Rules
+AGENTS.md
+GEMINI.md
+CLAUDE.md
+.cursorrules
+docs/
+.agents/
+.agent/
+_agents/
+_agent/
+*.user_uploaded
+tool/verify_sentry.dart

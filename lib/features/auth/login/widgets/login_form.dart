@@ -107,7 +107,7 @@ class LoginForm extends StatelessWidget {
     if (context.read<LoginCubit>().formKey.currentState!.validate()) {
       context.read<LoginCubit>().emitLoginStates(
             LoginRequestBody(
-              email: context.read<LoginCubit>().emailController.text,
+              email: context.read<LoginCubit>().emailController.text.trim(),
               password: context.read<LoginCubit>().passwordController.text,
             ),
           );

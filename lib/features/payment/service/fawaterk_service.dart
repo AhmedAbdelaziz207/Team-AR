@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../model/payment_model.dart';
 import 'package:team_ar/core/config/env_config.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 class FawaterkService {
   static const String baseUrl = 'https://app.fawaterk.com/api/v2';
@@ -98,7 +99,11 @@ class FawaterkService {
         debugPrint('خطأ في الاستجابة: ${response.statusCode}');
         return PaymentResponse(
           isSuccess: false,
-          message: 'خطأ في إنشاء الفاتورة: ${response.statusCode}',
+          message: safeTr(
+            'pay.invoiceCreateHttpError',
+            fallback: 'خطأ في إنشاء الفاتورة: ${response.statusCode}',
+            args: ['${response.statusCode}'],
+          ),
         );
       }
     } on DioException catch (e) {
@@ -114,7 +119,11 @@ class FawaterkService {
       debugPrint('خطأ عام في إنشاء الفاتورة: $e');
       return PaymentResponse(
         isSuccess: false,
-        message: 'حدث خطأ غير متوقع: ${e.toString()}',
+        message: safeTr(
+          'pay.errorOccurred',
+          fallback: 'حدث خطأ غير متوقع: ${e.toString()}',
+          args: [e.toString()],
+        ),
       );
     }
   }
@@ -151,14 +160,16 @@ class FawaterkService {
       // في حالة وجود خطأ، إرجاع حالة pending للمتابعة
       return PaymentStatusResponse(
         isSuccess: true,
-        message: 'جاري التحقق من حالة الدفع...',
+        message: safeTr('pay.verifyingInvoice',
+            fallback: 'جاري التحقق من حالة الدفع...'),
         data: PaymentStatusData(status: 'pending'),
       );
     } catch (e) {
       debugPrint('خطأ عام في التحقق من حالة الدفع: $e');
       return PaymentStatusResponse(
         isSuccess: true,
-        message: 'جاري التحقق من حالة الدفع...',
+        message: safeTr('pay.verifyingInvoice',
+            fallback: 'جاري التحقق من حالة الدفع...'),
         data: PaymentStatusData(status: 'pending'),
       );
     }
@@ -200,7 +211,7 @@ class FawaterkService {
     debugPrint('فشلت جميع endpoints، إرجاع حالة pending');
     return PaymentStatusResponse(
       isSuccess: true,
-      message: 'جاري معالجة الدفع...',
+      message: safeTr('pay.processingPayment', fallback: 'جاري معالجة الدفع...'),
       data: PaymentStatusData(status: 'pending'),
     );
   }
@@ -208,31 +219,48 @@ class FawaterkService {
   String _handleDioError(DioException e) {
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
-        return 'انتهت مهلة الاتصال';
+        return safeTr('pay.timeoutConnect', fallback: 'انتهت مهلة الاتصال');
       case DioExceptionType.sendTimeout:
-        return 'انتهت مهلة إرسال البيانات';
+        return safeTr('pay.timeoutSend', fallback: 'انتهت مهلة إرسال البيانات');
       case DioExceptionType.receiveTimeout:
-        return 'انتهت مهلة استقبال البيانات';
+        return safeTr('pay.timeoutReceive',
+            fallback: 'انتهت مهلة استقبال البيانات');
       case DioExceptionType.badResponse:
         final statusCode = e.response?.statusCode;
         final responseData = e.response?.data;
 
         if (statusCode == 401) {
-          return 'غير مصرح بالوصول - تحقق من API Key';
+          return safeTr(
+            'pay.unauthorizedApi',
+            fallback: 'غير مصرح بالوصول - تحقق من بيانات الدفع',
+          );
         } else if (statusCode == 400) {
-          return 'بيانات غير صحيحة: ${responseData?.toString() ?? ""}';
+          return safeTr(
+            'pay.invalidDataMsg',
+            fallback: 'بيانات غير صحيحة: ${responseData?.toString() ?? ""}',
+            args: [responseData?.toString() ?? ''],
+          );
         } else if (statusCode == 404) {
-          return 'الخدمة غير متوفرة حالياً';
+          return safeTr('pay.serviceUnavailable',
+              fallback: 'الخدمة غير متوفرة حالياً');
         } else if (statusCode == 500) {
-          return 'خطأ في الخادم';
+          return safeTr('pay.serverError', fallback: 'خطأ في الخادم');
         }
-        return 'خطأ HTTP: $statusCode';
+        return safeTr(
+          'pay.httpErrorStatus',
+          fallback: 'خطأ HTTP: $statusCode',
+          args: ['$statusCode'],
+        );
       case DioExceptionType.cancel:
-        return 'تم إلغاء الطلب';
+        return safeTr('pay.cancelledRequest', fallback: 'تم إلغاء الطلب');
       case DioExceptionType.connectionError:
-        return 'خطأ في الاتصال';
+        return safeTr('pay.connError', fallback: 'خطأ في الاتصال');
       default:
-        return 'حدث خطأ: ${e.message}';
+        return safeTr(
+          'pay.errorOccurred',
+          fallback: 'حدث خطأ: ${e.message}',
+          args: ['${e.message ?? ''}'],
+        );
     }
   }
 }

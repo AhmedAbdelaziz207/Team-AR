@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_assets.dart';
+import 'package:team_ar/core/utils/smart_search_helper.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/chat/model/chat_user_model.dart';
 import 'package:team_ar/features/follow_up/logic/follow_up_cubit.dart';
@@ -184,13 +185,14 @@ class _FollowUpTraineesScreenState extends State<FollowUpTraineesScreen> {
                             controller: _searchController,
                             onChanged: (val) {
                               setState(() {
-                                _searchQuery = val.trim().toLowerCase();
+                                _searchQuery = val;
                               });
                             },
                             decoration: InputDecoration(
-                              hintText: "ابحث بالاسم أو رقم الهاتف...",
-                              hintStyle: TextStyle(
-                                color: Colors.grey.shade400,
+                              labelText: "ابحث بالاسم أو رقم الهاتف...",
+                              floatingLabelBehavior: FloatingLabelBehavior.auto,
+                              labelStyle: TextStyle(
+                                color: Colors.grey.shade500,
                                 fontSize: 13.sp,
                               ),
                               prefixIcon: Icon(
@@ -308,13 +310,16 @@ class _FollowUpTraineesScreenState extends State<FollowUpTraineesScreen> {
   }
 
   Widget _buildTraineesList(List<FollowUpTrainee> trainees) {
+    final normalizedQuery = SmartSearchHelper.normalize(_searchQuery);
     final filtered = trainees.where((item) {
-      final name = item.trainee.userName?.toLowerCase() ??
-          item.trainee.name?.toLowerCase() ??
-          '';
-      final phone = item.trainee.phoneNumber ?? item.trainee.phone ?? '';
-      if (_searchQuery.isEmpty) return true;
-      return name.contains(_searchQuery) || phone.contains(_searchQuery);
+      if (normalizedQuery.isEmpty) return true;
+      return SmartSearchHelper.matchesAnyField(_searchQuery, [
+        item.trainee.userName,
+        item.trainee.name,
+        item.trainee.phoneNumber,
+        item.trainee.phone,
+        item.trainee.email,
+      ]);
     }).toList();
 
     if (filtered.isEmpty) {
@@ -330,16 +335,16 @@ class _FollowUpTraineesScreenState extends State<FollowUpTraineesScreen> {
               ),
               SizedBox(height: 16.h),
               Text(
-                _searchQuery.isEmpty
+                normalizedQuery.isEmpty
                     ? "لا يوجد متدربون متأخرون عن المتابعة حالياً! 🎉"
                     : "لا توجد نتائج مطابقة لبحثك",
                 style: TextStyle(
-                  color: AppColors.black.withOpacity(0.7),
+                  color: AppColors.black.withValues(alpha: 0.7),
                   fontWeight: FontWeight.w700,
                   fontSize: 15.sp,
                 ),
               ),
-              if (_searchQuery.isEmpty) ...[
+              if (normalizedQuery.isEmpty) ...[
                 SizedBox(height: 6.h),
                 Text(
                   "جميع المتدربين يتم متابعتهم بانتظام.",

@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/routing/routes.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/add_workout/model/add_workout_params.dart';
 import 'package:team_ar/features/auth/login/ui/login_screen.dart';
-import 'package:team_ar/features/auth/register/logic/register_cubit.dart';
 import 'package:team_ar/features/auth/register/logic/admin_register_cubit.dart';
-import 'package:team_ar/features/auth/register/register_screen.dart';
 import 'package:team_ar/features/auth/register/ui/admin_register_screen.dart';
 import 'package:team_ar/features/chat/logic/chat_cubit.dart';
 import 'package:team_ar/features/chat/model/chat_user_model.dart';
@@ -55,7 +54,8 @@ import 'package:team_ar/features/complete_data/logic/complete_data_cubit.dart';
 import 'package:team_ar/features/complete_data/ui/complete_data_screen.dart';
 import 'package:team_ar/features/follow_up/logic/follow_up_cubit.dart';
 import 'package:team_ar/features/follow_up/ui/follow_up_trainees_screen.dart';
-import 'package:team_ar/features/trainees_screen/widget/trainee_progress_screen.dart';
+import 'package:team_ar/features/athletic_record/logic/athletic_record_cubit.dart';
+import 'package:team_ar/features/athletic_record/ui/athletic_record_screen.dart';
 import 'package:team_ar/features/workout_v2/models/workout_model.dart';
 import 'package:team_ar/features/workout_v2/models/exercise_model.dart';
 import 'package:team_ar/features/workout_v2/ui/workout_overview_screen.dart';
@@ -65,6 +65,13 @@ import 'package:team_ar/features/diet_v2/ui/diet_dashboard_screen.dart';
 import 'package:team_ar/features/coach_v2/ui/workout_builder_screen.dart';
 import 'package:team_ar/features/coach_v2/ui/coach_monitoring_screen.dart';
 import 'package:team_ar/features/coach_v2/ui/trainee_master_profile_screen.dart';
+import 'package:team_ar/features/food_scanner/logic/food_scanner_cubit.dart';
+import 'package:team_ar/features/food_scanner/ui/food_scanner_screen.dart';
+import 'package:team_ar/features/ai_assistant/domain/repositories/ai_assistant_repository.dart';
+import 'package:team_ar/features/ai_assistant/presentation/cubits/ai_faq_cubit.dart';
+import 'package:team_ar/features/ai_assistant/presentation/screens/ai_assistant_hub_screen.dart';
+import 'package:team_ar/features/ai_assistant/presentation/screens/ai_faq_manager_screen.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 
 class AppRouter {
   static Route<dynamic>? onGenerateRoute(RouteSettings? settings) {
@@ -92,34 +99,39 @@ class AppRouter {
       case Routes.register:
         return MaterialPageRoute(
           builder: (context) => BlocProvider(
-            create: (context) => getIt<RegisterCubit>(),
-            child: const RegisterScreen(),
+            create: (context) => UserPlansCubit(),
+            child: const PlansScreen(isAdminFlow: false),
           ),
         );
 
       case Routes.plans:
+        final isAdminFlow = settings?.arguments is Map &&
+            (settings!.arguments as Map)['isAdminFlow'] == true;
         return MaterialPageRoute(
           builder: (context) => BlocProvider(
             create: (context) => UserPlansCubit(),
-            child: const PlansScreen(),
+            child: PlansScreen(isAdminFlow: isAdminFlow),
           ),
         );
 
       case Routes.confirmSubscription:
-        final plan = settings?.arguments as UserPlan;
+        late final UserPlan plan;
+        bool isAdminFlow = false;
+        if (settings?.arguments is Map) {
+          final args = settings!.arguments as Map;
+          plan = args['plan'] as UserPlan;
+          isAdminFlow = args['isAdminFlow'] == true;
+        } else {
+          plan = settings?.arguments as UserPlan;
+        }
 
         return MaterialPageRoute(
-          builder: (context) => MultiBlocProvider(
-            providers: [
-              BlocProvider(
-                create: (context) => getIt<ConfirmSubscriptionCubit>(),
-              ),
-              BlocProvider(
-                create: (context) => getIt<RegisterCubit>(),
-              ),
-            ],
+          builder: (context) => BlocProvider(
+            create: (context) => getIt<ConfirmSubscriptionCubit>()
+              ..configure(plan: plan, isAdminFlow: isAdminFlow),
             child: ConfirmSubscriptionScreen(
               userPlan: plan,
+              isAdminFlow: isAdminFlow,
             ),
           ),
         );
@@ -154,12 +166,22 @@ class AppRouter {
           ),
         );
       case Routes.adminTraineesScreen:
-        final List<TraineeModel> trainees =
-            settings?.arguments as List<TraineeModel>;
+        final rawArgs = settings?.arguments;
+        final List<TraineeModel> trainees = rawArgs is List<TraineeModel>
+            ? rawArgs
+            : (rawArgs is List
+                ? rawArgs.whereType<TraineeModel>().toList()
+                : const <TraineeModel>[]);
 
         return MaterialPageRoute(
-          builder: (context) => BlocProvider(
-            create: (context) => UserCubit(),
+          builder: (context) => MultiBlocProvider(
+            providers: [
+              BlocProvider(create: (context) => UserCubit()),
+              BlocProvider(
+                create: (context) =>
+                    TraineeCubit(getIt<TraineesRepository>()),
+              ),
+            ],
             child: TraineesScreen(trainees: trainees),
           ),
         );
@@ -322,9 +344,21 @@ class AppRouter {
         );
 
       case Routes.traineeProgress:
-        final trainee = settings?.arguments as TraineeModel;
+        final trainee = settings?.arguments as TraineeModel?;
         return MaterialPageRoute(
-          builder: (context) => TraineeProgressScreen(trainee: trainee),
+          builder: (context) => BlocProvider(
+            create: (context) => getIt<AthleticRecordCubit>(),
+            child: AthleticRecordScreen(trainee: trainee, isCoachView: true),
+          ),
+        );
+
+      case Routes.athleticRecord:
+        final trainee = settings?.arguments as TraineeModel?;
+        return MaterialPageRoute(
+          builder: (context) => BlocProvider(
+            create: (context) => getIt<AthleticRecordCubit>(),
+            child: AthleticRecordScreen(trainee: trainee, isCoachView: false),
+          ),
         );
 
       case Routes.workoutOverview:
@@ -374,7 +408,8 @@ class AppRouter {
       case Routes.coachMonitoring:
         final args = settings?.arguments as Map<String, dynamic>?;
         final traineeId = args?['traineeId'] as String? ?? 'trainee_default';
-        final traineeName = args?['traineeName'] as String? ?? 'المتدرب';
+        final traineeName = args?['traineeName'] as String? ??
+            safeTr('common.trainee', fallback: 'المتدرب');
         return MaterialPageRoute(
           builder: (context) => CoachMonitoringScreen(
             traineeId: traineeId,
@@ -386,6 +421,61 @@ class AppRouter {
         final trainee = settings?.arguments as TraineeModel;
         return MaterialPageRoute(
           builder: (context) => TraineeMasterProfileScreen(trainee: trainee),
+        );
+
+      case Routes.foodScanner:
+        return MaterialPageRoute(
+          builder: (context) => BlocProvider(
+            create: (context) => getIt<FoodScannerCubit>(),
+            child: const FoodScannerScreen(),
+          ),
+        );
+
+      case Routes.aiAssistantHub:
+        final args = settings?.arguments is Map
+            ? Map<String, Object?>.from(settings!.arguments as Map)
+            : const <String, Object?>{};
+        final fallbackUserId =
+            AiFeatureFlagsService.instance.currentUserId ?? '';
+        final userId = args['userId']?.toString() ?? fallbackUserId;
+        final coachId = args['coachId']?.toString() ?? userId;
+        final isCoach = args['isCoach'] == true;
+        final rawTrainees = args['trainees'];
+        final trainees = rawTrainees is List
+            ? rawTrainees
+                .whereType<Map>()
+                .map((m) => m.map((k, v) => MapEntry('$k', '${v ?? ''}')))
+                .toList()
+            : const <Map<String, String>>[];
+        final rawStats = args['coachStats'];
+        final coachStats = rawStats is Map
+            ? Map<String, Object?>.from(rawStats)
+            : const <String, Object?>{};
+        return MaterialPageRoute(
+          builder: (context) => AiAssistantHubScreen(
+            userId: userId,
+            coachId: coachId,
+            isCoach: isCoach,
+            focusTraineeId: args['focusTraineeId']?.toString() ??
+                args['targetId']?.toString(),
+            focusTraineeName: args['focusTraineeName']?.toString(),
+            trainees: trainees,
+            coachStats: coachStats,
+          ),
+        );
+
+      case Routes.aiFaqManager:
+        final args = settings?.arguments is Map
+            ? Map<String, Object?>.from(settings!.arguments as Map)
+            : const <String, Object?>{};
+        final coachId = args['coachId']?.toString() ??
+            AiFeatureFlagsService.instance.currentUserId ??
+            '';
+        return MaterialPageRoute(
+          builder: (context) => BlocProvider(
+            create: (_) => AiFaqCubit(getIt<AiAssistantRepository>()),
+            child: AiFaqManagerScreen(coachId: coachId),
+          ),
         );
 
       default:

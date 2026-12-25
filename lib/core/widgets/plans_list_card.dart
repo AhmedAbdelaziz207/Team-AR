@@ -4,6 +4,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/manage_plans/widget/plans_dialog.dart';
 import 'package:team_ar/features/plans_screen/model/user_plan.dart';
 import '../routing/routes.dart';
@@ -15,12 +16,14 @@ class PlansListCard extends StatelessWidget {
     required this.plan,
     this.isSelected = false,
     this.isAdmin = false,
+    this.isAdminRegistrationFlow = false,
     this.backgroundColor,
   });
 
   final UserPlan plan;
   final bool isSelected;
   final bool isAdmin;
+  final bool isAdminRegistrationFlow;
   final Color? backgroundColor;
 
   @override
@@ -124,7 +127,10 @@ class PlansListCard extends StatelessWidget {
                                   Navigator.pushNamed(
                                     context,
                                     Routes.confirmSubscription,
-                                    arguments: plan,
+                                    arguments: {
+                                      'plan': plan,
+                                      'isAdminFlow': isAdminRegistrationFlow,
+                                    },
                                   );
                                 },
                           style: ElevatedButton.styleFrom(
@@ -148,7 +154,11 @@ class PlansListCard extends StatelessWidget {
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     AppConstants.isReleasedValue
-                                        ? 'اختيار الباقة'
+                                        ? safeTr(
+                                            'authPlans.selectPlanBtn',
+                                            fallback: 'اختيار الباقة',
+                                            context: context,
+                                          )
                                         : isSelected
                                             ? AppLocalKeys.subscribed.tr()
                                             : AppLocalKeys.subscribe.tr(),

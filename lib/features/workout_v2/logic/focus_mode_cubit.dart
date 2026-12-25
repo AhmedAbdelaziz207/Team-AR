@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import '../models/exercise_log_model.dart';
 import '../models/exercise_model.dart';
 import '../models/exercise_set_log_model.dart';
 import '../models/workout_model.dart';
 import '../repos/workout_repository_v2.dart';
+import '../services/workout_day_progress_store.dart';
 
 class FocusExerciseItem {
   final ExerciseModel exercise;
@@ -266,16 +268,27 @@ class FocusModeCubit extends Cubit<FocusModeState> {
         // راحة كبيرة بين تمرين وآخر
         if (hasNextExercise) {
           final nextExName = state.items[exerciseIndex + 1].exercise.name;
-          nextTarget = 'التمرين التالي: $nextExName';
+          nextTarget = safeTr(
+            'workout.nextExerciseTarget',
+            args: [nextExName],
+            fallback: 'التمرين التالي: $nextExName',
+          );
         } else {
-          nextTarget = 'أكملت كافة تمارين الجلسة!';
+          nextTarget = safeTr(
+            'workout.allSessionExercisesDone',
+            fallback: 'أكملت كافة تمارين الجلسة!',
+          );
         }
         restSeconds = item.exercise.restSeconds > 0
             ? (item.exercise.restSeconds + 30)
             : 150;
       } else {
         // راحة قصيرة بين مجموعات نفس التمرين
-        nextTarget = 'المجموعة ${setIndex + 2} من ${item.exercise.name}';
+        nextTarget = safeTr(
+          'workout.nextSetTarget',
+          args: [(setIndex + 2).toString(), item.exercise.name],
+          fallback: 'المجموعة ${setIndex + 2} من ${item.exercise.name}',
+        );
         restSeconds =
             item.exercise.restSeconds > 0 ? item.exercise.restSeconds : 90;
 
@@ -444,13 +457,14 @@ class FocusModeCubit extends Cubit<FocusModeState> {
     emit(state.copyWith(items: updatedItems));
   }
 
-  /// إنهاء وحفظ الجلسة
+  /// إنهاء وحفظ الجلسة والانتقال تلقائياً لليوم التالي حتى مع عدم إكمال كل التمارين
   Future<bool> finishSession(String traineeId) async {
     _stopwatchTimer?.cancel();
     _restTimer?.cancel();
     emit(state.copyWith(isSaving: true, isRestTimerActive: false));
 
     try {
+      bool anyLogSaved = false;
       for (final item in state.items) {
         final completedSets = item.sets.where((s) => s.isCompleted).toList();
         if (completedSets.isNotEmpty) {
@@ -461,16 +475,43 @@ class FocusModeCubit extends Cubit<FocusModeState> {
             effortRating: item.effortRating,
             completed: true,
           );
-          await _repo.saveExerciseLog(
-              exerciseLog: logModel, sets: completedSets);
+          final saved = await _repo.saveExerciseLog(
+            exerciseLog: logModel,
+            sets: completedSets,
+          );
+          if (saved) anyLogSaved = true;
         }
       }
 
+      // Persist explicit day completion marker so Day 2 opens immediately even
+      // if the trainee did not check off every exercise manually.
+      await WorkoutDayProgressStore.markDayFinished(
+        traineeId: traineeId,
+        workoutId: state.workout.id,
+      );
+
+      if (!anyLogSaved && state.items.isNotEmpty) {
+        await _repo.markWorkoutDayCompleted(
+          traineeId: traineeId,
+          workout: state.workout,
+        );
+      }
+
+      if (isClosed) return true;
       emit(state.copyWith(isSaving: false, isFinished: true));
       return true;
     } catch (e) {
-      emit(state.copyWith(
-          isSaving: false, errorMessage: 'تعذر إنهاء وحفظ الجلسة: $e'));
+      if (isClosed) return false;
+      emit(
+        state.copyWith(
+          isSaving: false,
+          errorMessage: safeTr(
+            'workout.finishSaveFailed',
+            args: [e.toString()],
+            fallback: 'تعذر إنهاء وحفظ الجلسة: $e',
+          ),
+        ),
+      );
       return false;
     }
   }

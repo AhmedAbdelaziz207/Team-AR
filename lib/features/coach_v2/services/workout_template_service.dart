@@ -56,6 +56,7 @@ class WorkoutTemplateModel {
   final String? pdfAttachmentUrl;
   final List<ExerciseTemplateItem> exercises;
   final bool isCustom;
+  final bool isSyncedToCloud;
 
   const WorkoutTemplateModel({
     required this.id,
@@ -65,7 +66,29 @@ class WorkoutTemplateModel {
     this.pdfAttachmentUrl,
     required this.exercises,
     this.isCustom = true,
+    this.isSyncedToCloud = false,
   });
+
+  WorkoutTemplateModel copyWith({
+    String? id,
+    String? title,
+    List<String>? targetMuscles,
+    String? introVideoUrl,
+    String? pdfAttachmentUrl,
+    List<ExerciseTemplateItem>? exercises,
+    bool? isCustom,
+    bool? isSyncedToCloud,
+  }) =>
+      WorkoutTemplateModel(
+        id: id ?? this.id,
+        title: title ?? this.title,
+        targetMuscles: targetMuscles ?? this.targetMuscles,
+        introVideoUrl: introVideoUrl ?? this.introVideoUrl,
+        pdfAttachmentUrl: pdfAttachmentUrl ?? this.pdfAttachmentUrl,
+        exercises: exercises ?? this.exercises,
+        isCustom: isCustom ?? this.isCustom,
+        isSyncedToCloud: isSyncedToCloud ?? this.isSyncedToCloud,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -75,6 +98,7 @@ class WorkoutTemplateModel {
         if (pdfAttachmentUrl != null) 'pdfAttachmentUrl': pdfAttachmentUrl,
         'exercises': exercises.map((e) => e.toJson()).toList(),
         'isCustom': isCustom,
+        'isSyncedToCloud': isSyncedToCloud,
       };
 
   factory WorkoutTemplateModel.fromJson(Map<String, dynamic> json) =>
@@ -93,6 +117,7 @@ class WorkoutTemplateModel {
                 .toList()
             : const [],
         isCustom: json['isCustom'] as bool? ?? true,
+        isSyncedToCloud: json['isSyncedToCloud'] as bool? ?? false,
       );
 }
 
@@ -101,7 +126,11 @@ class WorkoutTemplateService {
   static const String _prefTemplatesLastUpdatedKey =
       'coach_templates_last_updated_v2';
   static const String _prefHiddenTemplatesKey = 'coach_hidden_templates_v2';
+  static const String _prefPendingSyncKey = 'coach_pending_template_sync_v2';
   static const Duration _cacheTtl = Duration(minutes: 5);
+  static final RegExp _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
 
   /// القوالب القياسية الافتراضية المعتمدة (تظهر دائماً لضمان عدم فراغ المكتبة)
   static final List<WorkoutTemplateModel> _defaultTemplates = [
@@ -279,10 +308,9 @@ class WorkoutTemplateService {
     ),
   ];
 
-  /// جلب كافة القوالب بذكاء (Stale-While-Revalidate مع TTL وإمكانية التحديث القسري)
+  /// جلب كافة القوالب بذكاء (Stale-While-Revalidate مع ضمان عدم فقدان القوالب المحلية)
   static Future<List<WorkoutTemplateModel>> getAllTemplates(
       {bool forceRefresh = false}) async {
-    // 1. فحص هل الكاش المحلي منتهي الصلاحية أو تم طلب التحديث القسري
     final lastUpdatedStr =
         await SharedPreferencesHelper.getString(_prefTemplatesLastUpdatedKey);
     DateTime? lastUpdated;
@@ -296,70 +324,19 @@ class WorkoutTemplateService {
 
     List<WorkoutTemplateModel> customTemplates = await getCustomTemplatesOnly();
 
-    // 2. إذا حان وقت المزامنة السحابية
     if (shouldFetchCloud || customTemplates.isEmpty) {
       try {
-        final cloudTemplates = await _fetchCloudTemplates();
-        if (cloudTemplates.isNotEmpty || customTemplates.isNotEmpty || forceRefresh) {
-          // دمج السحابة كمرجع رئيسي: كل قالب سحابي يحدّث أو يضاف للقائمة المحلية
-          final Map<String, WorkoutTemplateModel> mergedMap = {};
-
-          // نبدأ بالقوالب السحابية لأنها الأحدث
-          for (final ct in cloudTemplates) {
-            mergedMap[ct.id] = ct;
-          }
-
-          // 🚀 ترحيل سحابي تلقائي: فحص أي قوالب مخصصة محلية أنشأها المدرب قديماً ورفعها فوراً لـ Supabase
-          for (final local in customTemplates) {
-            final isAlreadyInCloud = mergedMap.containsKey(local.id) ||
-                mergedMap.values.any((m) =>
-                    m.title.trim().toLowerCase() ==
-                    local.title.trim().toLowerCase());
-
-            if (!isAlreadyInCloud) {
-              try {
-                final cloudId = await _syncTemplateToCloud(local);
-                if (cloudId != null && cloudId.isNotEmpty) {
-                  final synced = WorkoutTemplateModel(
-                    id: cloudId,
-                    title: local.title,
-                    targetMuscles: local.targetMuscles,
-                    introVideoUrl: local.introVideoUrl,
-                    pdfAttachmentUrl: local.pdfAttachmentUrl,
-                    exercises: local.exercises,
-                    isCustom: true,
-                  );
-                  mergedMap[cloudId] = synced;
-                  log('☁️ [WorkoutTemplateService] تم ترحيل ومزامنة القالب المحلي "${local.title}" إلى Supabase بنجاح');
-                  continue;
-                }
-              } catch (e) {
-                log('⚠️ [WorkoutTemplateService] خطأ ترحيل القالب "${local.title}": $e');
-              }
-              mergedMap[local.id] = local;
-            }
-          }
-
-          customTemplates = mergedMap.values.toList();
-          // حفظ القائمة المدمجة فوراً في الذاكرة المحلية
-          final encoded =
-              jsonEncode(customTemplates.map((t) => t.toJson()).toList());
-          await SharedPreferencesHelper.setData(_prefTemplatesKey, encoded);
-          await SharedPreferencesHelper.setData(
-              _prefTemplatesLastUpdatedKey, DateTime.now().toIso8601String());
-          log('✅ [WorkoutTemplateService] تم تحديث كاش مكتبة القوالب بنجاح من السيرفر (${customTemplates.length} قالب)');
-        }
+        await syncPendingTemplates();
+        customTemplates = await _saveAndReloadMergedCloudTemplates();
       } catch (e) {
-        log('⚠️ [WorkoutTemplateService] Cloud template fetch fallback (استخدام الكاش المحلي): $e');
+        log('⚠️ [WorkoutTemplateService] Cloud template fetch fallback: $e');
+        customTemplates = await getCustomTemplatesOnly();
       }
     }
 
     final List<WorkoutTemplateModel> result = List.from(customTemplates);
-
-    // 3. جلب قائمة المعرفات المحذوفة من قبل المدرب
     final hiddenIds = await _getHiddenTemplateIds();
 
-    // 4. دمج القوالب الافتراضية إذا لم تكن محذوفة ولم تكن مكررة
     for (final def in _defaultTemplates) {
       if (!hiddenIds.contains(def.id) &&
           !result.any((t) =>
@@ -372,55 +349,101 @@ class WorkoutTemplateService {
     return result.where((t) => !hiddenIds.contains(t.id)).toList();
   }
 
-  /// فحص وترحيل أي قوالب تمارين محلية قديمة إلى Supabase سحابياً لضمان عدم ضياعها
-  static Future<int> migrateLocalTemplatesToCloud() async {
+  static Future<List<WorkoutTemplateModel>>
+      _saveAndReloadMergedCloudTemplates() async {
+    final localList = await getCustomTemplatesOnly();
+    final cloudTemplates = await _fetchCloudTemplates();
+    final hiddenIds = await _getHiddenTemplateIds();
+
+    final Map<String, WorkoutTemplateModel> mergedMap = {};
+    for (final ct in cloudTemplates) {
+      if (!hiddenIds.contains(ct.id)) {
+        mergedMap[ct.id] = ct;
+      }
+    }
+
+    for (final local in localList) {
+      final alreadyInCloud = mergedMap.containsKey(local.id) ||
+          mergedMap.values.any((m) =>
+              m.title.trim().toLowerCase() ==
+              local.title.trim().toLowerCase());
+      if (!alreadyInCloud) {
+        mergedMap[local.id] = local;
+      }
+    }
+
+    final merged = mergedMap.values.toList();
+    if (merged.isNotEmpty || cloudTemplates.isNotEmpty) {
+      await _persistCustomTemplates(merged);
+      await SharedPreferencesHelper.setData(
+        _prefTemplatesLastUpdatedKey,
+        DateTime.now().toIso8601String(),
+      );
+    }
+    return merged;
+  }
+
+  /// فحص ومزامنة القوالب المحلية غير المرفوعة مع Supabase
+  static Future<int> migrateLocalTemplatesToCloud() => syncPendingTemplates();
+
+  /// رفع أي قوالب محلية معلّقة (بسبب انقطاع الشبكة سابقاً) إلى Supabase
+  static Future<int> syncPendingTemplates() async {
     try {
       final localTemplates = await getCustomTemplatesOnly();
       if (localTemplates.isEmpty) return 0;
 
+      final pendingIds = await _getPendingSyncIds();
       final cloudTemplates = await _fetchCloudTemplates();
-      final cloudTitles =
-          cloudTemplates.map((c) => c.title.trim().toLowerCase()).toSet();
-      final cloudIds = cloudTemplates.map((c) => c.id).toSet();
+      final cloudById = {for (final c in cloudTemplates) c.id: c};
+      final cloudByTitle = {
+        for (final c in cloudTemplates) c.title.trim().toLowerCase(): c
+      };
 
-      int migratedCount = 0;
-      final List<WorkoutTemplateModel> updatedLocals = [];
+      int syncedCount = 0;
+      bool modified = false;
+      final List<WorkoutTemplateModel> updated = [];
 
       for (final tmpl in localTemplates) {
-        if (!cloudIds.contains(tmpl.id) &&
-            !cloudTitles.contains(tmpl.title.trim().toLowerCase())) {
-          try {
-            final cloudId = await _syncTemplateToCloud(tmpl);
-            if (cloudId != null && cloudId.isNotEmpty) {
-              updatedLocals.add(WorkoutTemplateModel(
-                id: cloudId,
-                title: tmpl.title,
-                targetMuscles: tmpl.targetMuscles,
-                introVideoUrl: tmpl.introVideoUrl,
-                pdfAttachmentUrl: tmpl.pdfAttachmentUrl,
-                exercises: tmpl.exercises,
-                isCustom: true,
-              ));
-              migratedCount++;
-              continue;
-            }
-          } catch (e) {
-            log('⚠️ [WorkoutTemplateService] فشل ترحيل: ${tmpl.title}: $e');
-          }
+        final needsSync = !tmpl.isSyncedToCloud ||
+            !_uuidPattern.hasMatch(tmpl.id) ||
+            pendingIds.contains(tmpl.id);
+
+        if (!needsSync) {
+          updated.add(tmpl);
+          continue;
         }
-        updatedLocals.add(tmpl);
+
+        final existingCloud = cloudById[tmpl.id] ??
+            cloudByTitle[tmpl.title.trim().toLowerCase()];
+
+        try {
+          final target = existingCloud != null && !_uuidPattern.hasMatch(tmpl.id)
+              ? tmpl.copyWith(id: existingCloud.id)
+              : tmpl;
+          final cloudId = await _syncTemplateToCloud(target);
+          if (cloudId != null && cloudId.isNotEmpty) {
+            updated.add(
+              tmpl.copyWith(id: cloudId, isSyncedToCloud: true),
+            );
+            await _removePendingSyncIds({tmpl.id, cloudId});
+            syncedCount++;
+            modified = true;
+            continue;
+          }
+        } catch (e) {
+          log('⚠️ [WorkoutTemplateService] فشل مزامنة القالب "${tmpl.title}": $e');
+        }
+
+        updated.add(tmpl);
       }
 
-      if (migratedCount > 0) {
-        final encoded =
-            jsonEncode(updatedLocals.map((t) => t.toJson()).toList());
-        await SharedPreferencesHelper.setData(_prefTemplatesKey, encoded);
+      if (modified) {
+        await _persistCustomTemplates(updated);
         await invalidateCache();
-        log('🎉 [WorkoutTemplateService] تم بنجاح ترحيل $migratedCount قالب محلي إلى Supabase!');
       }
-      return migratedCount;
+      return syncedCount;
     } catch (e) {
-      log('⚠️ [WorkoutTemplateService] خطأ فحص الترحيل: $e');
+      log('⚠️ [WorkoutTemplateService] خطأ مزامنة القوالب المعلقة: $e');
       return 0;
     }
   }
@@ -430,68 +453,97 @@ class WorkoutTemplateService {
     await SharedPreferencesHelper.remove(_prefTemplatesLastUpdatedKey);
   }
 
-  /// حفظ أو تحديث قالب للمدرب في مكتبته الخاصة مع إبطال الكاش فورياً ومزامنة المعرّف
-  static Future<void> saveCustomTemplate(WorkoutTemplateModel template) async {
-    String finalId = template.id;
+  /// حفظ أو تحديث قالب للمدرب محلياً أولاً ثم سحابياً مع قائمة انتظار تلقائية
+  static Future<({WorkoutTemplateModel template, bool syncedToCloud})>
+      saveCustomTemplate(WorkoutTemplateModel template) async {
+    final bool wasDefaultTemplate = template.id.startsWith('default_');
+    final String effectiveLocalId = wasDefaultTemplate
+        ? 'custom_${DateTime.now().millisecondsSinceEpoch}'
+        : template.id;
 
-    // محاولة حفظه سحابياً في Supabase أولاً للحصول على الـ UUID الحقيقي
+    // 1. حفظ محلي فوري قبل محاولة الشبكة حتى لا يضيع أي مجهود
+    final localSaved = template.copyWith(
+      id: effectiveLocalId,
+      isCustom: true,
+      isSyncedToCloud: false,
+    );
+    await _upsertLocalTemplate(localSaved);
+
+    if (wasDefaultTemplate) {
+      await _hideTemplateId(template.id);
+    }
+
+    // 2. مزامنة سحابية في Supabase للحصول على UUID حقيقي وحفظ التمارين دفعة واحدة
     try {
-      final cloudId = await _syncTemplateToCloud(template);
+      final cloudId = await _syncTemplateToCloud(localSaved);
       if (cloudId != null && cloudId.isNotEmpty) {
-        finalId = cloudId;
+        final synced = localSaved.copyWith(
+          id: cloudId,
+          isSyncedToCloud: true,
+        );
+        await _upsertLocalTemplate(
+          synced,
+          replaceOldId: effectiveLocalId,
+        );
+        await _removePendingSyncIds({effectiveLocalId, cloudId});
+        await _unhideTemplateId(cloudId);
+        await SharedPreferencesHelper.setData(
+          _prefTemplatesLastUpdatedKey,
+          DateTime.now().toIso8601String(),
+        );
+        return (template: synced, syncedToCloud: true);
       }
     } catch (e) {
       log('⚠️ [WorkoutTemplateService] Cloud template sync error: $e');
     }
 
-    final savedTemplate = WorkoutTemplateModel(
-      id: finalId,
-      title: template.title,
-      targetMuscles: template.targetMuscles,
-      introVideoUrl: template.introVideoUrl,
-      pdfAttachmentUrl: template.pdfAttachmentUrl,
-      exercises: template.exercises,
-      isCustom: true,
-    );
-
-    final customList = await getCustomTemplatesOnly();
-    final existingIndex = customList.indexWhere((t) =>
-        t.id == finalId ||
-        t.title.trim().toLowerCase() == template.title.trim().toLowerCase());
-    if (existingIndex != -1) {
-      customList[existingIndex] = savedTemplate;
-    } else {
-      customList.insert(0, savedTemplate);
-    }
-
-    final encoded = jsonEncode(customList.map((t) => t.toJson()).toList());
-    await SharedPreferencesHelper.setData(_prefTemplatesKey, encoded);
-    await SharedPreferencesHelper.setData(
-        _prefTemplatesLastUpdatedKey, DateTime.now().toIso8601String());
-
-    // إلغاء كونه محذوفاً في حال كان معرّفاً مكرراً
-    await _unhideTemplateId(finalId);
+    // 3. في حال فشل الاتصال بالسحابة: تسجيله للمزامنة التلقائية لاحقاً
+    await _addPendingSyncId(effectiveLocalId);
+    return (template: localSaved, syncedToCloud: false);
   }
 
   /// حذف قالب من مكتبة المدرب وإبطال الكاش فورياً
   static Future<void> deleteCustomTemplate(String templateId) async {
     final customList = await getCustomTemplatesOnly();
     customList.removeWhere((t) => t.id == templateId);
-
-    final encoded = jsonEncode(customList.map((t) => t.toJson()).toList());
-    await SharedPreferencesHelper.setData(_prefTemplatesKey, encoded);
+    await _persistCustomTemplates(customList);
+    await _removePendingSyncIds({templateId});
     await SharedPreferencesHelper.setData(
-        _prefTemplatesLastUpdatedKey, DateTime.now().toIso8601String());
+      _prefTemplatesLastUpdatedKey,
+      DateTime.now().toIso8601String(),
+    );
 
-    // حفظ المعرّف كمحذوف حتى لا يعود إذا كان قالباً افتراضياً
     await _hideTemplateId(templateId);
 
-    // محاولة الحذف من Supabase
-    try {
-      final client = Supabase.instance.client;
-      await client.from('exercises').delete().eq('workout_id', templateId);
-      await client.from('workouts').delete().eq('id', templateId);
-    } catch (_) {}
+    if (_uuidPattern.hasMatch(templateId)) {
+      try {
+        final client = Supabase.instance.client;
+        await client.from('exercises').delete().eq('workout_id', templateId);
+        await client.from('workouts').delete().eq('id', templateId);
+      } catch (e) {
+        log('⚠️ [WorkoutTemplateService] Cloud delete error: $e');
+      }
+    }
+  }
+
+  static Future<void> _upsertLocalTemplate(
+    WorkoutTemplateModel template, {
+    String? replaceOldId,
+  }) async {
+    final customList = await getCustomTemplatesOnly();
+    customList.removeWhere((t) =>
+        (replaceOldId != null && t.id == replaceOldId) ||
+        t.id == template.id ||
+        t.title.trim().toLowerCase() == template.title.trim().toLowerCase());
+    customList.insert(0, template);
+    await _persistCustomTemplates(customList);
+  }
+
+  static Future<void> _persistCustomTemplates(
+    List<WorkoutTemplateModel> list,
+  ) async {
+    final encoded = jsonEncode(list.map((t) => t.toJson()).toList());
+    await SharedPreferencesHelper.setData(_prefTemplatesKey, encoded);
   }
 
   /// جلب القوالب الخاصة بالمدرب المخزنة محلياً
@@ -510,6 +562,41 @@ class WorkoutTemplateService {
     return list;
   }
 
+  // ─── إدارة قائمة انتظار المزامنة ───
+
+  static Future<Set<String>> _getPendingSyncIds() async {
+    try {
+      final raw = await SharedPreferencesHelper.getString(_prefPendingSyncKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw) as List;
+        return decoded.map((e) => e.toString()).toSet();
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  static Future<void> _addPendingSyncId(String id) async {
+    final pending = await _getPendingSyncIds();
+    if (pending.add(id)) {
+      await SharedPreferencesHelper.setData(
+        _prefPendingSyncKey,
+        jsonEncode(pending.toList()),
+      );
+    }
+  }
+
+  static Future<void> _removePendingSyncIds(Set<String> ids) async {
+    final pending = await _getPendingSyncIds();
+    final before = pending.length;
+    pending.removeAll(ids);
+    if (pending.length != before) {
+      await SharedPreferencesHelper.setData(
+        _prefPendingSyncKey,
+        jsonEncode(pending.toList()),
+      );
+    }
+  }
+
   // ─── إدارة القوالب المحذوفة ───
 
   static Future<Set<String>> _getHiddenTemplateIds() async {
@@ -526,16 +613,21 @@ class WorkoutTemplateService {
 
   static Future<void> _hideTemplateId(String id) async {
     final hidden = await _getHiddenTemplateIds();
-    hidden.add(id);
-    await SharedPreferencesHelper.setData(
-        _prefHiddenTemplatesKey, jsonEncode(hidden.toList()));
+    if (hidden.add(id)) {
+      await SharedPreferencesHelper.setData(
+        _prefHiddenTemplatesKey,
+        jsonEncode(hidden.toList()),
+      );
+    }
   }
 
   static Future<void> _unhideTemplateId(String id) async {
     final hidden = await _getHiddenTemplateIds();
     if (hidden.remove(id)) {
       await SharedPreferencesHelper.setData(
-          _prefHiddenTemplatesKey, jsonEncode(hidden.toList()));
+        _prefHiddenTemplatesKey,
+        jsonEncode(hidden.toList()),
+      );
     }
   }
 
@@ -545,27 +637,33 @@ class WorkoutTemplateService {
     final client = Supabase.instance.client;
     final workoutsRes = await client
         .from('workouts')
-        .select()
+        .select('*, exercises(*)')
         .eq('trainee_id', 'coach_template')
         .order('created_at', ascending: false);
 
     final List<WorkoutTemplateModel> list = [];
-    for (final w in (workoutsRes as List)) {
-      final workoutId = w['id'] as String;
-      final exercisesRes = await client
-          .from('exercises')
-          .select()
-          .eq('workout_id', workoutId)
-          .order('order_index', ascending: true);
+    for (final w in (workoutsRes as List).whereType<Map>()) {
+      final workoutId = w['id']?.toString() ?? '';
+      if (workoutId.isEmpty) continue;
 
-      final exercises = (exercisesRes as List)
+      final rawExercises = (w['exercises'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList()
+        ..sort((a, b) {
+          final aIdx = (a['order_index'] as num?)?.toInt() ?? 0;
+          final bIdx = (b['order_index'] as num?)?.toInt() ?? 0;
+          return aIdx.compareTo(bIdx);
+        });
+
+      final exercises = rawExercises
           .map((e) => ExerciseTemplateItem(
                 name: e['name'] as String? ?? 'تمرين',
                 technicalTip: e['technical_tip'] as String? ?? '',
-                targetSets: e['target_sets'] as int? ?? 3,
+                targetSets: (e['target_sets'] as num?)?.toInt() ?? 3,
                 targetRepsRange: e['target_reps_range'] as String? ?? '8-10',
-                restSeconds: e['rest_seconds'] as int? ?? 90,
-                rir: e['rir'] as int? ?? 2,
+                restSeconds: (e['rest_seconds'] as num?)?.toInt() ?? 90,
+                rir: (e['rir'] as num?)?.toInt() ?? 2,
                 tempo: e['tempo'] as String? ?? '2-0-1-0',
                 videoUrl: e['video_guide_url'] as String?,
               ))
@@ -583,6 +681,7 @@ class WorkoutTemplateService {
             w['pdf_attachment_url'] as String?,
         exercises: exercises,
         isCustom: true,
+        isSyncedToCloud: true,
       ));
     }
     return list;
@@ -600,18 +699,23 @@ class WorkoutTemplateService {
         'pdf_attachment_url': tmpl.pdfAttachmentUrl,
     };
 
-    // upsert workout
     String workoutId = tmpl.id;
-    final isUuid = RegExp(
-            r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
-        .hasMatch(workoutId);
+    final bool isExistingUuid = _uuidPattern.hasMatch(workoutId);
+    List<Map<String, dynamic>> backupExercises = const [];
 
-    if (isUuid) {
+    if (isExistingUuid) {
       await client.from('workouts').upsert({
         'id': workoutId,
         ...workoutPayload,
       });
-      // clean old exercises for this template
+      final existingEx = await client
+          .from('exercises')
+          .select()
+          .eq('workout_id', workoutId);
+      backupExercises = (existingEx as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
       await client.from('exercises').delete().eq('workout_id', workoutId);
     } else {
       final inserted = await client
@@ -622,22 +726,40 @@ class WorkoutTemplateService {
       workoutId = inserted['id'] as String;
     }
 
-    // insert exercises
-    for (int i = 0; i < tmpl.exercises.length; i++) {
-      final ex = tmpl.exercises[i];
-      await client.from('exercises').insert({
-        'workout_id': workoutId,
-        'name': ex.name,
-        'video_guide_url': ex.videoUrl,
-        'technical_tip': ex.technicalTip,
-        'target_sets': ex.targetSets,
-        'target_reps_range': ex.targetRepsRange,
-        'rest_seconds': ex.restSeconds,
-        'rir': ex.rir,
-        'tempo': ex.tempo,
-        'order_index': i,
-      });
+    if (tmpl.exercises.isNotEmpty) {
+      final batchPayload = tmpl.exercises.asMap().entries.map((entry) {
+        final ex = entry.value;
+        return {
+          'workout_id': workoutId,
+          'name': ex.name,
+          'video_guide_url': ex.videoUrl,
+          'technical_tip': ex.technicalTip,
+          'target_sets': ex.targetSets,
+          'target_reps_range': ex.targetRepsRange,
+          'rest_seconds': ex.restSeconds,
+          'rir': ex.rir,
+          'tempo': ex.tempo,
+          'order_index': entry.key,
+        };
+      }).toList();
+
+      try {
+        await client.from('exercises').insert(batchPayload);
+      } catch (e) {
+        // Restore previous exercises if updating, or clean orphan workout on insert.
+        if (isExistingUuid && backupExercises.isNotEmpty) {
+          try {
+            await client.from('exercises').insert(backupExercises);
+          } catch (_) {}
+        } else if (!isExistingUuid) {
+          try {
+            await client.from('workouts').delete().eq('id', workoutId);
+          } catch (_) {}
+        }
+        rethrow;
+      }
     }
+
     return workoutId;
   }
 }

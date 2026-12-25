@@ -7,6 +7,9 @@ import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_service.dart';
+import 'package:team_ar/core/network/dio_factory.dart';
+import 'package:team_ar/core/network/jwt_helper.dart';
+import 'package:team_ar/core/network/session_auto_refresh_service.dart';
 import 'package:team_ar/features/home/admin/repos/trainees_repository.dart';
 import '../../core/services/subscription_service.dart';
 import '../subscription/screens/subscription_expired_screen.dart';
@@ -46,7 +49,33 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> handleNavigation() async {
-    final token = await SharedPreferencesHelper.getString(AppConstants.token);
+    String? token = await SharedPreferencesHelper.getString(AppConstants.token);
+    if (token != null && token.isNotEmpty && JwtHelper.isTokenExpired(token)) {
+      final refresh = await SessionAutoRefreshService.refreshSession().timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => (
+          token: null,
+          invalidCredentials: false,
+          networkError: true,
+        ),
+      );
+      if (refresh.token != null && refresh.token!.isNotEmpty) {
+        token = refresh.token;
+      } else if (refresh.invalidCredentials) {
+        await SessionAutoRefreshService.clearCredentials();
+        await SharedPreferencesHelper.removeAll();
+        DioFactory.clearTokenHeader();
+        if (!mounted) return;
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          Routes.login,
+          (route) => false,
+        );
+        return;
+      }
+      // On networkError, proceed using local session and cached data.
+    }
+
     final userRole =
         await SharedPreferencesHelper.getString(AppConstants.userRole);
     final userId = await SharedPreferencesHelper.getString(AppConstants.userId);
@@ -55,10 +84,11 @@ class _SplashScreenState extends State<SplashScreen> {
 
     log("HandleNavigation: dataCompleted, $isDataCompleted");
 
-    if (token != null && userRole != null && context.mounted) {
+    if (token != null && token.isNotEmpty && userRole != null && mounted) {
       final role = userRole.toLowerCase().trim();
       final isRealAdmin =
           await SharedPreferencesHelper.getBool('is_real_admin');
+      if (!mounted) return;
       if ((role == 'admin' || role == 'adimn' || role == 'administrator') &&
           isRealAdmin) {
         Navigator.pushNamedAndRemoveUntil(
@@ -91,7 +121,7 @@ class _SplashScreenState extends State<SplashScreen> {
         }
       }
     } else {
-      if (context.mounted) {
+      if (mounted) {
         Navigator.pushNamedAndRemoveUntil(
           context,
           Routes.onboarding,
@@ -103,8 +133,9 @@ class _SplashScreenState extends State<SplashScreen> {
 
   Future<void> _checkUserSubscription(String? userId) async {
     final isReleased =
-        await SharedPreferencesHelper.getBool(AppConstants.isReleased) ?? false;
+        await SharedPreferencesHelper.getBool(AppConstants.isReleased);
     AppConstants.isReleasedValue = isReleased;
+    if (!mounted) return;
 
     if (userId == null || userId.isEmpty) {
       Navigator.pushNamedAndRemoveUntil(
@@ -118,6 +149,7 @@ class _SplashScreenState extends State<SplashScreen> {
     try {
       final repo = TraineesRepository(getIt<ApiService>());
       final result = await repo.getLoggedUser(userId);
+      if (!mounted) return;
 
       result.when(
         success: (trainerData) async {
@@ -125,6 +157,7 @@ class _SplashScreenState extends State<SplashScreen> {
           final status =
               await SubscriptionService.checkTrainerModelSubscription(
                   trainerData);
+          if (!mounted) return;
 
           if (status == SubscriptionStatus.expired) {
             // الاشتراك منتهي - إظهار شاشة انتهاء الاشتراك
@@ -145,7 +178,60 @@ class _SplashScreenState extends State<SplashScreen> {
           }
         },
         failure: (error) async {
-          // فقط نظف البيانات واخرج إذا كان الخطأ يدل على مشكلة في الحساب (مثل 401، 404)
+          if (error.statusCode == 401) {
+            final refresh =
+                await SessionAutoRefreshService.refreshSession().timeout(
+              const Duration(seconds: 8),
+              onTimeout: () => (
+                token: null,
+                invalidCredentials: false,
+                networkError: true,
+              ),
+            );
+            if (!mounted) return;
+
+            if (refresh.token != null && refresh.token!.isNotEmpty) {
+              final retryResult = await repo.getLoggedUser(userId);
+              if (!mounted) return;
+              final handled = retryResult.when(
+                success: (trainerData) => trainerData,
+                failure: (_) => null,
+              );
+              if (handled != null) {
+                final status =
+                    await SubscriptionService.checkTrainerModelSubscription(
+                        handled);
+                if (!mounted) return;
+                if (status == SubscriptionStatus.expired) {
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const SubscriptionExpiredScreen(),
+                    ),
+                    (route) => false,
+                  );
+                } else {
+                  Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    Routes.rootScreen,
+                    (route) => false,
+                  );
+                }
+                return;
+              }
+            }
+
+            if (refresh.networkError && !refresh.invalidCredentials) {
+              Navigator.pushNamedAndRemoveUntil(
+                context,
+                Routes.rootScreen,
+                (route) => false,
+              );
+              return;
+            }
+          }
+
+          // فقط نظف البيانات واخرج إذا كان الخطأ يدل على مشكلة حقيقية في الحساب (مثل 401، 403، 404)
           // وإلا فهو مجرد خطأ في الاتصال بالشبكة أو الخادم (مثل Timeout)، ونريد أن نمرر المستخدم
           // إلى الشاشة الرئيسية حتى يتمكن من تصفح بياناته المخزنة محلياً.
           final isAuthError = error.statusCode == 401 ||
@@ -154,29 +240,29 @@ class _SplashScreenState extends State<SplashScreen> {
               (error.message?.toLowerCase().contains('unauthorized') ?? false);
 
           if (isAuthError) {
+            await SessionAutoRefreshService.clearCredentials();
             await SharedPreferencesHelper.removeAll();
-            if (context.mounted) {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                Routes.onboarding,
-                (route) => false,
-              );
-            }
+            DioFactory.clearTokenHeader();
+            if (!mounted) return;
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              Routes.login,
+              (route) => false,
+            );
           } else {
             // خطأ في الشبكة أو السيرفر، انتقل للشاشة الرئيسية واستخدم الكاش
-            if (context.mounted) {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                Routes.rootScreen,
-                (route) => false,
-              );
-            }
+            if (!mounted) return;
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              Routes.rootScreen,
+              (route) => false,
+            );
           }
         },
       );
     } catch (e) {
       // في حالة وجود خطأ استثنائي، نمرر المستخدم للشاشة الرئيسية للاعتماد على الكاش بدلاً من مسح بياناته
-      if (context.mounted) {
+      if (mounted) {
         Navigator.pushNamedAndRemoveUntil(
           context,
           Routes.rootScreen,
@@ -189,7 +275,8 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<void> _fetchAndSaveReleaseStatus() async {
     try {
       final api = getIt<ApiService>();
-      final released = await api.isReleased();
+      final released =
+          await api.isReleased().timeout(const Duration(seconds: 6));
       await SharedPreferencesHelper.setData(AppConstants.isReleased, released);
       AppConstants.isReleasedValue = released;
       log('isReleased from API: $released');

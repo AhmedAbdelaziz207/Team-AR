@@ -5,6 +5,7 @@ import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_endpoints.dart';
 import 'package:team_ar/core/network/api_service.dart';
 import 'package:team_ar/core/network/dio_factory.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/home/admin/data/trainee_model.dart';
 import 'package:team_ar/features/home/admin/repos/trainees_repository.dart';
 import 'package:team_ar/features/home/user/logic/user_state.dart';
@@ -16,8 +17,24 @@ class UserCubit extends Cubit<UserState> {
   // إضافة متغير لتخزين بيانات المستخدم
   TraineeModel? _cachedUserData;
   bool _isDataLoaded = false;
+  bool isShowingCachedData = false;
+  int? lastErrorStatusCode;
 
-  void getUser(String id) async {
+  Future<void> getUser(String id) async {
+    if (id.trim().isEmpty) {
+      if (!isClosed) {
+        emit(
+          UserState.failure(
+            safeTr(
+              'errors.missingUserIdRelogin',
+              fallback: 'تعذر العثور على معرف الحساب، يرجى تسجيل الدخول مرة أخرى',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     // التحقق مما إذا كانت البيانات محملة مسبقًا
     if (_isDataLoaded && _cachedUserData != null) {
       emit(UserState.success(_cachedUserData!));
@@ -28,27 +45,53 @@ class UserCubit extends Cubit<UserState> {
 
     final result = await repo.getLoggedUser(id);
 
-    result.when(
-      success: (data) {
+    await result.when(
+      success: (data) async {
         // تخزين البيانات في الذاكرة المؤقتة
         _cachedUserData = data;
         _isDataLoaded = true;
+        isShowingCachedData = false;
+        lastErrorStatusCode = null;
         if (!isClosed) {
           emit(UserState.success(data));
         }
       },
-      failure: (error) {
+      failure: (error) async {
+        lastErrorStatusCode = error.statusCode;
+        final isAuthFailure =
+            error.statusCode == 401 || error.statusCode == 403;
+
+        if (!isAuthFailure) {
+          final cached = await repo.getCachedLoggedUser(id);
+          if (isClosed) return;
+          if (cached != null) {
+            _cachedUserData = cached;
+            isShowingCachedData = true;
+            emit(UserState.success(cached));
+            return;
+          }
+        }
+
+        isShowingCachedData = false;
         if (!isClosed) {
-          emit(UserState.failure(error.getErrorsMessage() ?? ""));
+          emit(
+            UserState.failure(
+              error.getErrorsMessage() ??
+                  safeTr(
+                    'errors.serverConnectionRetry',
+                    fallback: 'تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى',
+                  ),
+            ),
+          );
         }
       },
     );
   }
 
   // إضافة دالة لإعادة تحميل البيانات عند الحاجة
-  void refreshUserData(String id) async {
+  Future<void> refreshUserData(String id) async {
     _isDataLoaded = false;
-    getUser(id);
+    await getUser(id);
   }
 
   void getTrainee(String id) async {

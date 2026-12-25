@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/meal_time_defaults.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/diet/logic/meal_confirmation_cubit.dart';
 import 'package:team_ar/features/diet/logic/meal_confirmation_state.dart';
@@ -16,10 +17,12 @@ class MealReminderSettingsScreen extends StatelessWidget {
     required this.presentMealIds,
   });
 
-  String _formatTime(TimeOfDay tod) {
+  String _formatTime(BuildContext context, TimeOfDay tod) {
     final hour = tod.hourOfPeriod == 0 ? 12 : tod.hourOfPeriod;
     final minute = tod.minute.toString().padLeft(2, '0');
-    final period = tod.period == DayPeriod.am ? 'ص' : 'م';
+    final period = tod.period == DayPeriod.am
+        ? safeTr('common.am', fallback: 'ص', context: context)
+        : safeTr('common.pm', fallback: 'م', context: context);
     return '$hour:$minute $period';
   }
 
@@ -33,7 +36,11 @@ class MealReminderSettingsScreen extends StatelessWidget {
         leading: const AppBarBackButton(color: AppColors.white),
         centerTitle: true,
         title: Text(
-          'إعدادات تذكير الوجبات',
+          safeTr(
+            'diet.reminderSettingsTitle',
+            fallback: 'إعدادات تذكير الوجبات',
+            context: context,
+          ),
           style: TextStyle(
             fontFamily: 'Cairo',
             color: Colors.white,
@@ -85,27 +92,37 @@ class MealReminderSettingsScreen extends StatelessWidget {
                           ),
                         ),
                         SizedBox(width: 12.w),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'تفعيل التنبيهات',
-                              style: TextStyle(
-                                fontFamily: 'Cairo',
-                                fontSize: 15.sp,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF102E50),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                safeTr(
+                                  'diet.enableNotifications',
+                                  fallback: 'تفعيل التنبيهات',
+                                  context: context,
+                                ),
+                                style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: 15.sp,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xFF102E50),
+                                ),
                               ),
-                            ),
-                            Text(
-                              'تذكيرك بعد موعد كل وجبة بساعة',
-                              style: TextStyle(
-                                fontFamily: 'Cairo',
-                                fontSize: 12.sp,
-                                color: Colors.grey[600],
+                              Text(
+                                safeTr(
+                                  'diet.reminderDelaySub',
+                                  fallback: 'تذكيرك بعد موعد كل وجبة بساعة',
+                                  context: context,
+                                ),
+                                style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: 12.sp,
+                                  color: Colors.grey[600],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -147,20 +164,32 @@ class MealReminderSettingsScreen extends StatelessWidget {
                           size: 20.sp,
                         ),
                         SizedBox(width: 8.w),
-                        Text(
-                          'ساعات الهدوء (عدم الإزعاج)',
-                          style: TextStyle(
-                            fontFamily: 'Cairo',
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+                        Flexible(
+                          child: Text(
+                            safeTr(
+                              'diet.quietHoursTitle',
+                              fallback: 'ساعات الهدوء (عدم الإزعاج)',
+                              context: context,
+                            ),
+                            style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
                           ),
                         ),
                       ],
                     ),
                     SizedBox(height: 6.h),
                     Text(
-                      'لن يتم إرسال أي إشعارات بين ${state.quietHoursStart} ليلاً و ${state.quietHoursEnd} صباحاً للحفاظ على نومك.',
+                      safeTr(
+                        'diet.quietHoursDesc',
+                        args: [state.quietHoursStart, state.quietHoursEnd],
+                        fallback:
+                            'لن يتم إرسال أي إشعارات بين ${state.quietHoursStart} ليلاً و ${state.quietHoursEnd} صباحاً للحفاظ على نومك.',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12.sp,
@@ -178,7 +207,11 @@ class MealReminderSettingsScreen extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4.w),
                 child: Text(
-                  'مواعيد وجباتك المعتادة (اضغط للتعديل)',
+                  safeTr(
+                    'diet.usualMealTimes',
+                    fallback: 'مواعيد وجباتك المعتادة (اضغط للتعديل)',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 14.sp,
@@ -218,7 +251,16 @@ class MealReminderSettingsScreen extends StatelessWidget {
                       ),
                     ),
                     subtitle: Text(
-                      'التذكير: ${_formatTime(tod.replacing(hour: (tod.hour + 1) % 24))}',
+                      safeTr(
+                        'diet.reminderAtPrefix',
+                        args: [
+                          _formatTime(
+                              context, tod.replacing(hour: (tod.hour + 1) % 24)),
+                        ],
+                        fallback:
+                            'التذكير: ${_formatTime(context, tod.replacing(hour: (tod.hour + 1) % 24))}',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 11.sp,
@@ -269,7 +311,7 @@ class MealReminderSettingsScreen extends StatelessWidget {
                             ),
                             SizedBox(width: 4.w),
                             Text(
-                              _formatTime(tod),
+                              _formatTime(context, tod),
                               style: TextStyle(
                                 fontFamily: 'Cairo',
                                 fontSize: 13.sp,

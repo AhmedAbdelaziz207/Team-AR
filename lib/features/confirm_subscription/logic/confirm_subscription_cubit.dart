@@ -2,8 +2,11 @@ import 'dart:developer';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:team_ar/core/config/ai_feature_flags_config.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 import 'package:team_ar/core/network/api_service.dart';
+import 'package:team_ar/core/network/jwt_helper.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:team_ar/features/plans_screen/model/user_plan.dart';
@@ -11,20 +14,56 @@ import 'package:team_ar/features/plans_screen/model/user_plan.dart';
 import '../../auth/register/model/user_model.dart';
 import '../../auth/register/model/register_admin_request.dart';
 import '../../auth/register/repos/register_repository.dart';
+import '../../chat/services/coach_ai_copilot_service.dart';
 import '../../chat/services/supabase_chat_service.dart';
+import '../../payment/model/pending_registration_data.dart';
 import 'confirm_subscription_state.dart';
 
 class ConfirmSubscriptionCubit extends Cubit<ConfirmSubscriptionState> {
-  ConfirmSubscriptionCubit() : super(const ConfirmSubscriptionState.initial()) {
-    final role = getIt<SharedPreferences>().getString(AppConstants.userRole);
-    isAdmin = (role?.toLowerCase() == 'admin');
-  }
+  ConfirmSubscriptionCubit() : super(const ConfirmSubscriptionState.initial());
+
   final RegisterRepository repo = RegisterRepository(getIt<ApiService>());
   GlobalKey<FormState> formKey = GlobalKey<FormState>();
   bool isSendImages = false;
-  late final UserPlan userPlan;
+  late UserPlan userPlan;
   final now = DateTime.now();
   bool isAdmin = false;
+
+  /// Allows admin-initiated account creation ONLY when explicitly entered from
+  /// the admin flow AND backed by an active non-expired admin JWT session.
+  @visibleForTesting
+  static bool evaluateAdminCreationAllowed({
+    required bool isAdminFlow,
+    required String? token,
+    required String? role,
+    required bool isRealAdmin,
+  }) {
+    if (!isAdminFlow) return false;
+    if (token == null || token.trim().isEmpty) return false;
+    if (JwtHelper.isTokenExpired(token)) return false;
+    final normRole = role?.toLowerCase().trim() ?? '';
+    return isRealAdmin ||
+        normRole == 'admin' ||
+        normRole == 'adimn' ||
+        normRole == 'administrator';
+  }
+
+  void configure({
+    required UserPlan plan,
+    required bool isAdminFlow,
+  }) {
+    userPlan = plan;
+    final prefs = getIt<SharedPreferences>();
+    final token = prefs.getString(AppConstants.token);
+    final role = prefs.getString(AppConstants.userRole);
+    final isRealAdmin = prefs.getBool('is_real_admin') ?? false;
+    isAdmin = evaluateAdminCreationAllowed(
+      isAdminFlow: isAdminFlow,
+      token: token,
+      role: role,
+      isRealAdmin: isRealAdmin,
+    );
+  }
 
   final nameController = TextEditingController();
   final ageController = TextEditingController();
@@ -122,14 +161,35 @@ class ConfirmSubscriptionCubit extends Cubit<ConfirmSubscriptionState> {
     return "User${DateTime.now().millisecondsSinceEpoch % 1000000}";
   }
 
+  /// Packages form details without creating a server account until payment succeeds.
+  PendingRegistrationData buildPendingRegistration() {
+    final start = DateTime.now();
+    final durationDays = userPlan.duration ?? 30;
+    final end = start.add(Duration(days: durationDays));
+    final rawName = nameController.text.trim();
+    final rawEmail = emailController.text.trim();
+    final validUserName = _generateValidUserName(rawName, rawEmail);
+
+    return PendingRegistrationData(
+      userName: validUserName,
+      displayName: rawName.isNotEmpty ? rawName : validUserName,
+      email: rawEmail,
+      password: passwordController.text,
+      plan: userPlan,
+      startPackage: start,
+      endPackage: end,
+    );
+  }
+
   void subscribe() async {
+    if (!isAdmin) {
+      log('Blocked direct subscribe() for non-admin: payment required first.');
+      return;
+    }
     emit(const ConfirmSubscriptionState.loading());
-    log("Subscribe new user");
-      // Build request like subscribe() timing: now and now + duration
-      final start = now;
-      final end = now
-          .add(Duration(days: userPlan.duration!))
-;
+    log("Subscribe new user by Admin");
+    final start = now;
+    final end = now.add(Duration(days: userPlan.duration!));
 
     final rawName = nameController.text.trim();
     final rawEmail = emailController.text.trim();
@@ -143,54 +203,69 @@ class ConfirmSubscriptionCubit extends Cubit<ConfirmSubscriptionState> {
       endPackage: end,
       packageId: userPlan.id!,
     );
-    if (isAdmin) {
-      // Register user as Trainee (never Admin)
-      final result = await repo.registerUser(req);
-      result.when(
-        success: (data) async {
-          // Activate trainee payment silently in the background
-          if (data.id != null && data.id!.isNotEmpty) {
-            try {
-              await repo.updateUserPayment(data.id!);
-            } catch (_) {}
-            
-            // Send automated welcome message to establish chat link between Admin and Trainee
-            try {
-              final adminId = getIt<SharedPreferences>().getString(AppConstants.userId);
-              if (adminId != null && adminId.isNotEmpty) {
-                // Send via Supabase
-                final client = SupabaseChatService();
-                await client.sendMessage(adminId, data.id!, 'مرحباً بك في تطبيق Team AR! لقد تم تفعيل حسابك بنجاح.');
-                
-                // Trigger backend FCM
+
+    // Register user as Trainee (never Admin)
+    final result = await repo.registerUser(req);
+    result.when(
+      success: (data) async {
+        // Activate trainee payment silently in the background
+        if (data.id != null && data.id!.isNotEmpty) {
+          try {
+            await repo.updateUserPayment(data.id!);
+          } catch (_) {}
+
+          // Send personalized human-voice welcome message in the coach's learned style
+          try {
+            final adminId =
+                getIt<SharedPreferences>().getString(AppConstants.userId);
+            final aiWelcomeEnabled = AiFeatureFlagsService.instance.isEnabled(
+              AiFeatureFlag.suggestReply,
+              userId: adminId,
+            );
+            if (aiWelcomeEnabled && adminId != null && adminId.isNotEmpty) {
+              final client = SupabaseChatService();
+              final copilot = CoachAiCopilotService();
+              final welcomeMsg = await copilot.generateWelcomeMessage(
+                coachId: adminId,
+                traineeId: data.id!,
+                traineeProfile: CoachAiCopilotService.traineeProfilePayload(
+                  name: rawName.isNotEmpty ? rawName : validUserName,
+                  weightKg: num.tryParse(weightController.text.trim()),
+                  heightCm: int.tryParse(heightController.text.trim()),
+                  age: int.tryParse(ageController.text.trim()),
+                  trainingDays: int.tryParse(trainingDaysController.text.trim()),
+                  painOrInjury: painController.text.trim(),
+                  allergy: allergyController.text.trim(),
+                ),
+              );
+              if (welcomeMsg != null && welcomeMsg.isNotEmpty) {
+                await client.sendMessage(
+                  adminId,
+                  data.id!,
+                  welcomeMsg,
+                );
+
                 await getIt<ApiService>().sendMessage({
                   'receiverId': data.id,
-                  'message': 'مرحباً بك في تطبيق Team AR! لقد تم تفعيل حسابك بنجاح.',
+                  'message': welcomeMsg,
                 });
               }
-            } catch (e) {
-              log("Failed to send automated welcome message: $e");
             }
+          } catch (e) {
+            log("Failed to send automated welcome message: $e");
           }
-          emit(ConfirmSubscriptionState.success(data));
-        },
-        failure: (error) => emit(ConfirmSubscriptionState.failure(error)),
-      );
-    } else {
-      final result = await repo.registerUser(req);
-      result.when(
-        success: (data) async {
-          emit(ConfirmSubscriptionState.success(data));
-        },
-        failure: (error) => emit(ConfirmSubscriptionState.failure(error)),
-      );
-    }
+        }
+        emit(ConfirmSubscriptionState.success(data));
+      },
+      failure: (error) => emit(ConfirmSubscriptionState.failure(error)),
+    );
   }
 
   @override
   Future<void> close() {
-    // Dispose controllers when Cubit is closed
     nameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
     ageController.dispose();
     phoneController.dispose();
     addressController.dispose();

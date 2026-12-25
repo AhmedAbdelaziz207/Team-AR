@@ -2,17 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:team_ar/core/config/ai_feature_flags_config.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_exercise_alternatives_sheet.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/sections/ai_feature_gate.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../logic/single_exercise_cubit.dart';
 import '../models/exercise_model.dart';
 import '../models/exercise_set_log_model.dart';
 import '../repos/workout_repository_v2.dart';
+import '../widgets/universal_inline_video_player.dart';
 
 class SingleExerciseDetailScreen extends StatelessWidget {
   final ExerciseModel exercise;
@@ -60,9 +64,15 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
       listener: (context, state) {
         if (state.isSaved) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم تسجيل التمرين بنجاح يا بطل! 💪'),
-              backgroundColor: Color(0xFF10B981),
+            SnackBar(
+              content: Text(
+                safeTr(
+                  'workout.exerciseLoggedChamp',
+                  fallback: 'تم تسجيل التمرين بنجاح يا بطل! 💪',
+                  context: context,
+                ),
+              ),
+              backgroundColor: const Color(0xFF10B981),
             ),
           );
           Navigator.pop(context);
@@ -129,18 +139,36 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // 1. Technique Video & Technical Tip Banner
-                      _buildVideoAndTipSection(ex),
+                      _buildVideoAndTipSection(context, ex),
+
+                      AiFeatureGate(
+                        flag: AiFeatureFlag.exerciseAlternatives,
+                        builder: (ctx) => Padding(
+                          padding: EdgeInsets.only(top: 10.h),
+                          child: OutlinedButton.icon(
+                            onPressed: () => showAiExerciseAlternativesSheet(
+                              ctx,
+                              exerciseName: ex.name,
+                            ),
+                            icon: const Icon(Icons.swap_horiz_rounded),
+                            label: const Text(
+                              'مفيش أدوات؟ اقترح بديل للتمرين',
+                              style: TextStyle(fontFamily: 'Cairo'),
+                            ),
+                          ),
+                        ),
+                      ),
 
                       SizedBox(height: 14.h),
 
                       // 2. Coach Target Parameters Card
-                      _buildCoachTargetsCard(ex),
+                      _buildCoachTargetsCard(context, ex),
 
                       SizedBox(height: 14.h),
 
                       // 3. Previous History Card
                       if (state.previousLog != null)
-                        _buildPreviousHistoryCard(state),
+                        _buildPreviousHistoryCard(context, state),
 
                       SizedBox(height: 16.h),
 
@@ -159,11 +187,17 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                         controller: _notesCtrl,
                         maxLines: 2,
                         decoration: InputDecoration(
-                          hintText: 'ملاحظة للمدرب (اختياري)...',
-                          hintStyle: TextStyle(
+                          labelText: safeTr(
+                            'workout.coachNoteOptionalHint',
+                            fallback: 'ملاحظة للمدرب (اختياري)...',
+                            context: context,
+                          ),
+                          floatingLabelBehavior: FloatingLabelBehavior.auto,
+                          alignLabelWithHint: true,
+                          labelStyle: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 12.sp,
-                            color: Colors.grey[500],
+                            color: Colors.grey[600],
                           ),
                           filled: true,
                           fillColor: Colors.white,
@@ -225,7 +259,11 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                                         color: Colors.white),
                                     SizedBox(width: 8.w),
                                     Text(
-                                      'حفظ تمرين اليوم 💪',
+                                      safeTr(
+                                        'workout.saveTodayExerciseBtn',
+                                        fallback: 'حفظ تمرين اليوم 💪',
+                                        context: context,
+                                      ),
                                       style: TextStyle(
                                         fontFamily: 'Cairo',
                                         fontSize: 15.sp,
@@ -271,7 +309,7 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
     );
   }
 
-  Widget _buildVideoAndTipSection(ExerciseModel ex) {
+  Widget _buildVideoAndTipSection(BuildContext context, ExerciseModel ex) {
     final tipText = (ex.technicalTip != null && ex.technicalTip!.isNotEmpty)
         ? ex.technicalTip!
         : 'HORIZONTAL GRIP!!';
@@ -317,7 +355,12 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                 SizedBox(width: 8.w),
                 Expanded(
                   child: Text(
-                    'توجيه المدرب: $tipText',
+                    safeTr(
+                      'workout.coachCuePrefix',
+                      fallback: 'توجيه المدرب: $tipText',
+                      args: [tipText],
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 12.sp,
@@ -335,7 +378,7 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
   }
 
   // كبسولات المعايير الخمسة بتصميم زجاجي مطابق ومطور عن الفيديو المرجعي
-  Widget _buildCoachTargetsCard(ExerciseModel ex) {
+  Widget _buildCoachTargetsCard(BuildContext context, ExerciseModel ex) {
     return Container(
       padding: EdgeInsets.all(12.w),
       decoration: BoxDecoration(
@@ -359,7 +402,11 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                   color: AppColors.newPrimaryColor, size: 16.sp),
               SizedBox(width: 6.w),
               Text(
-                'معايير الحمل المحددة من المدرب',
+                safeTr(
+                  'workout.coachLoadParams',
+                  fallback: 'معايير الحمل المحددة من المدرب',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 12.5.sp,
@@ -374,7 +421,8 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
             children: [
               Expanded(
                 child: _glassParamPill(
-                  label: 'المجموعات',
+                  label: safeTr('workout.setsLabel',
+                      fallback: 'المجموعات', context: context),
                   value: '${ex.targetSets}',
                   icon: Icons.layers_rounded,
                   accentColor: const Color(0xFF3B82F6),
@@ -383,7 +431,8 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
               SizedBox(width: 6.w),
               Expanded(
                 child: _glassParamPill(
-                  label: 'التكرار',
+                  label: safeTr('workout.repsLabel',
+                      fallback: 'التكرار', context: context),
                   value: ex.targetRepsRange,
                   icon: Icons.repeat_rounded,
                   accentColor: const Color(0xFF10B981),
@@ -392,7 +441,8 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
               SizedBox(width: 6.w),
               Expanded(
                 child: _glassParamPill(
-                  label: 'الراحة',
+                  label: safeTr('workout.restLabel',
+                      fallback: 'الراحة', context: context),
                   value: '${ex.restSeconds}s',
                   icon: Icons.timer_outlined,
                   accentColor: const Color(0xFFF59E0B),
@@ -467,7 +517,8 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
     );
   }
 
-  Widget _buildPreviousHistoryCard(SingleExerciseState state) {
+  Widget _buildPreviousHistoryCard(
+      BuildContext context, SingleExerciseState state) {
     final prev = state.previousLog!;
     return Container(
       padding: EdgeInsets.all(14.w),
@@ -489,7 +540,11 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                       color: AppColors.newPrimaryColor, size: 18.sp),
                   SizedBox(width: 6.w),
                   Text(
-                    'أداء الجلسة السابقة (المرجع)',
+                    safeTr(
+                      'workout.prevSessionRef',
+                      fallback: 'أداء الجلسة السابقة (المرجع)',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 13.sp,
@@ -500,7 +555,7 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                 ],
               ),
               Text(
-                _effortEmoji(prev.effortRating),
+                _effortEmoji(context, prev.effortRating),
                 style: TextStyle(fontSize: 15.sp),
               ),
             ],
@@ -521,7 +576,13 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                       Border.all(color: Colors.grey.withValues(alpha: 0.15)),
                 ),
                 child: Text(
-                  'م ${s.setNumber}: ${s.weight} ${s.weightUnit} × ${s.reps}',
+                  safeTr(
+                    'workout.prevSetSummary',
+                    fallback:
+                        'م ${s.setNumber}: ${s.weight} ${s.weightUnit} × ${s.reps}',
+                    args: ['${s.setNumber}', '${s.weight}', s.weightUnit, '${s.reps}'],
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 11.5.sp,
@@ -543,11 +604,17 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                   HapticFeedback.mediumImpact();
                   ctx.read<SingleExerciseCubit>().copyPreviousPerformance();
                   ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(
+                    SnackBar(
                       content: Text(
-                          'تم نسخ أداء الجلسة السابقة إلى مجموعات اليوم! 📋'),
+                        safeTr(
+                          'workout.prevCopiedToast',
+                          fallback:
+                              'تم نسخ أداء الجلسة السابقة إلى مجموعات اليوم! 📋',
+                          context: ctx,
+                        ),
+                      ),
                       backgroundColor: AppColors.newPrimaryColor,
-                      duration: Duration(seconds: 2),
+                      duration: const Duration(seconds: 2),
                     ),
                   );
                 },
@@ -565,7 +632,11 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                           color: Colors.white, size: 15.sp),
                       SizedBox(width: 8.w),
                       Text(
-                        'نسخ الأداء السابق بلمسة واحدة 📋',
+                        safeTr(
+                          'workout.copyPrevOneTapBtn',
+                          fallback: 'نسخ الأداء السابق بلمسة واحدة 📋',
+                          context: ctx,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 12.sp,
@@ -584,16 +655,18 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
     );
   }
 
-  String _effortEmoji(String rating) {
+  String _effortEmoji(BuildContext context, String rating) {
     switch (rating) {
       case 'easy':
-        return '😊 سهل';
+        return safeTr('workout.feelEasy', fallback: '😊 سهل', context: context);
       case 'moderate':
-        return '💪 متوسط';
+        return safeTr('workout.feelModerate',
+            fallback: '💪 متوسط', context: context);
       case 'hard':
-        return '🔥 صعب';
+        return safeTr('workout.feelHard', fallback: '🔥 صعب', context: context);
       case 'max_effort':
-        return '⚡ أقصى مجهود';
+        return safeTr('workout.feelMax',
+            fallback: '⚡ أقصى مجهود', context: context);
       default:
         return '💪';
     }
@@ -620,7 +693,11 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'المجموعات الحالية',
+                safeTr(
+                  'workout.currentSets',
+                  fallback: 'المجموعات الحالية',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 14.sp,
@@ -633,7 +710,11 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                 icon: Icon(Icons.add_circle_outline_rounded,
                     color: const Color(0xFF10B981), size: 18.sp),
                 label: Text(
-                  'أضف مجموعة',
+                  safeTr(
+                    'workout.addSetBtn',
+                    fallback: 'أضف مجموعة',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 12.sp,
@@ -673,17 +754,39 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
 
   Widget _buildEffortSelector(BuildContext context, SingleExerciseState state) {
     final options = [
-      {'key': 'easy', 'label': 'سهل', 'emoji': '😊'},
-      {'key': 'moderate', 'label': 'متوسط', 'emoji': '💪'},
-      {'key': 'hard', 'label': 'صعب', 'emoji': '🔥'},
-      {'key': 'max_effort', 'label': 'أقصى', 'emoji': '⚡'},
+      {
+        'key': 'easy',
+        'label': safeTr('workout.feelEasyShort', fallback: 'سهل', context: context),
+        'emoji': '😊'
+      },
+      {
+        'key': 'moderate',
+        'label': safeTr('workout.feelModerateShort',
+            fallback: 'متوسط', context: context),
+        'emoji': '💪'
+      },
+      {
+        'key': 'hard',
+        'label': safeTr('workout.feelHardShort', fallback: 'صعب', context: context),
+        'emoji': '🔥'
+      },
+      {
+        'key': 'max_effort',
+        'label':
+            safeTr('workout.feelMaxShort', fallback: 'أقصى', context: context),
+        'emoji': '⚡'
+      },
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'كان إحساسك إيه في التمرين؟',
+          safeTr(
+            'workout.howDidItFeel',
+            fallback: 'كان إحساسك إيه في التمرين؟',
+            context: context,
+          ),
           style: TextStyle(
             fontFamily: 'Cairo',
             fontSize: 13.sp,
@@ -796,7 +899,12 @@ class _SetInputRow extends StatelessWidget {
           Expanded(
             flex: 5,
             child: _stepperBox(
-              label: 'الوزن ($unit)',
+              label: safeTr(
+                'workout.weightUnitField',
+                fallback: 'الوزن ($unit)',
+                args: [unit],
+                context: context,
+              ),
               value: '${setLog.weight}',
               onMinus: () {
                 HapticFeedback.selectionClick();
@@ -819,7 +927,8 @@ class _SetInputRow extends StatelessWidget {
           Expanded(
             flex: 4,
             child: _stepperBox(
-              label: 'التكرار',
+              label: safeTr('workout.repsLabel',
+                  fallback: 'التكرار', context: context),
               value: '${setLog.reps}',
               onMinus: () {
                 HapticFeedback.selectionClick();
@@ -930,7 +1039,7 @@ class _SetInputRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4.r),
                 ),
                 child: Text(
-                  '+5 سريع',
+                  safeTr('workout.quickPlusFive', fallback: '+5 سريع'),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 8.sp,
@@ -947,7 +1056,7 @@ class _SetInputRow extends StatelessWidget {
   }
 }
 
-class _ExerciseVideoPlayerWidget extends StatefulWidget {
+class _ExerciseVideoPlayerWidget extends StatelessWidget {
   final String? videoUrl;
   final String tipText;
   final String exerciseName;
@@ -959,76 +1068,23 @@ class _ExerciseVideoPlayerWidget extends StatefulWidget {
   });
 
   @override
-  State<_ExerciseVideoPlayerWidget> createState() =>
-      _ExerciseVideoPlayerWidgetState();
-}
-
-class _ExerciseVideoPlayerWidgetState
-    extends State<_ExerciseVideoPlayerWidget> {
-  YoutubePlayerController? _youtubeController;
-
-  @override
-  void initState() {
-    super.initState();
-    _initController();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ExerciseVideoPlayerWidget oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.videoUrl != widget.videoUrl) {
-      _youtubeController?.dispose();
-      _youtubeController = null;
-      _initController();
-    }
-  }
-
-  void _initController() {
-    if (widget.videoUrl != null && widget.videoUrl!.isNotEmpty) {
-      final videoId = YoutubePlayer.convertUrlToId(widget.videoUrl!);
-      if (videoId != null && videoId.isNotEmpty) {
-        _youtubeController = YoutubePlayerController(
-          initialVideoId: videoId,
-          flags: const YoutubePlayerFlags(
-            autoPlay: false,
-            mute: false,
-            disableDragSeek: false,
-            loop: false,
-            enableCaption: false,
-            forceHD: true,
-          ),
-        );
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _youtubeController?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (_youtubeController != null) {
+    final trimmedUrl = videoUrl?.trim() ?? '';
+    if (trimmedUrl.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
         child: Stack(
           alignment: Alignment.topRight,
           children: [
-            YoutubePlayer(
-              controller: _youtubeController!,
-              showVideoProgressIndicator: true,
-              progressColors: const ProgressBarColors(
-                playedColor: AppColors.newPrimaryColor,
-                handleColor: AppColors.newPrimaryColor,
-              ),
+            UniversalInlineVideoPlayer(
+              videoUrl: trimmedUrl,
+              exerciseName: exerciseName,
+              isLightMode: false,
             ),
-            // Floating Amber Technical Cue Overlay on top of player
             Positioned(
               top: 10.h,
               right: 10.w,
-              child: _buildAmberCue(widget.tipText),
+              child: _buildAmberCue(tipText),
             ),
           ],
         ),
@@ -1052,7 +1108,7 @@ class _ExerciseVideoPlayerWidgetState
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _buildAmberCue(widget.tipText),
+              _buildAmberCue(tipText),
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
                 decoration: BoxDecoration(
@@ -1064,8 +1120,10 @@ class _ExerciseVideoPlayerWidgetState
                     Icon(Icons.verified_rounded,
                         color: const Color(0xFF10B981), size: 12.sp),
                     SizedBox(width: 4.w),
-                    Text('تكنيك معتمد',
-                        style: TextStyle(
+                    Text(
+                      safeTr('workout.verifiedTechnique',
+                          fallback: 'تكنيك معتمد', context: context),
+                      style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 10.sp,
                             color: Colors.white70)),
@@ -1090,7 +1148,7 @@ class _ExerciseVideoPlayerWidgetState
           ),
           SizedBox(height: 10.h),
           Text(
-            widget.exerciseName,
+            exerciseName,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: 'Cairo',
@@ -1101,21 +1159,26 @@ class _ExerciseVideoPlayerWidgetState
           ),
           SizedBox(height: 4.h),
           Text(
-            'اتبع التوجيهات الفنية والـ Tempo والـ RIR المحددة من الكابتن بالأسفل',
+            safeTr(
+              'workout.followCoachTechHint',
+              fallback:
+                  'اتبع التوجيهات الفنية والـ Tempo والـ RIR المحددة من الكابتن بالأسفل',
+              context: context,
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontFamily: 'Cairo', fontSize: 11.sp, color: Colors.white60),
           ),
           SizedBox(height: 14.h),
-          // زر البحث الذكي الفوري في يوتيوب
+          // زر البحث الذكي داخل المتصفح الداخلي للتطبيق
           InkWell(
             onTap: () async {
               HapticFeedback.lightImpact();
-              final query = '${widget.exerciseName} form tutorial';
+              final query = '$exerciseName form tutorial';
               final uri = Uri.parse(
                   'https://www.youtube.com/results?search_query=${Uri.encodeComponent(query)}');
               if (await canLaunchUrl(uri)) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
+                await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
               }
             },
             borderRadius: BorderRadius.circular(10.r),
@@ -1133,7 +1196,12 @@ class _ExerciseVideoPlayerWidgetState
                       color: Colors.red[300], size: 16.sp),
                   SizedBox(width: 6.w),
                   Text(
-                    'مشاهدة شروحات إضافية للتمرين على YouTube 🔍',
+                    safeTr(
+                      'workout.searchYoutubeMore',
+                      fallback:
+                          'مشاهدة شروحات إضافية للتمرين على YouTube 🔍',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 11.sp,

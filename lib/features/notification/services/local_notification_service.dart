@@ -8,6 +8,7 @@ import '../../../core/common/exceptions/notification_exceptions.dart';
 import '../../../core/common/notification_model.dart';
 import '../../../core/common/notification_type_enum.dart';
 import '../../../core/routing/navigation_service.dart';
+import '../../../core/utils/safe_tr.dart';
 import 'notification_storage.dart';
 
 class LocalNotificationService {
@@ -68,42 +69,47 @@ class LocalNotificationService {
 
     if (androidPlugin != null) {
       final List<AndroidNotificationChannel> channels = [
-        const AndroidNotificationChannel(
+        AndroidNotificationChannel(
           'gym_general',
-          'إشعارات عامة',
-          description: 'الإشعارات العامة للتطبيق',
+          safeTr('notif.chGeneralName', fallback: 'إشعارات عامة'),
+          description: safeTr('notif.chGeneralDesc',
+              fallback: 'الإشعارات العامة للتطبيق'),
           importance: Importance.defaultImportance,
           enableVibration: true,
           enableLights: true,
         ),
-        const AndroidNotificationChannel(
+        AndroidNotificationChannel(
           'gym_workout',
-          'تذكيرات التمرين',
-          description: 'تذكيرات التمارين والأنشطة',
+          safeTr('notif.chWorkoutName', fallback: 'تذكيرات التمرين'),
+          description: safeTr('notif.chWorkoutDesc',
+              fallback: 'تذكيرات التمارين والأنشطة'),
           importance: Importance.high,
           enableVibration: true,
           enableLights: true,
         ),
-        const AndroidNotificationChannel(
+        AndroidNotificationChannel(
           'gym_subscription',
-          'إشعارات الاشتراك',
-          description: 'إشعارات انتهاء وتجديد الاشتراك',
+          safeTr('notif.chSubName', fallback: 'إشعارات الاشتراك'),
+          description: safeTr('notif.chSubDesc',
+              fallback: 'إشعارات انتهاء وتجديد الاشتراك'),
           importance: Importance.high,
           enableVibration: true,
           enableLights: true,
         ),
-        const AndroidNotificationChannel(
+        AndroidNotificationChannel(
           'gym_system',
-          'إشعارات النظام',
-          description: 'إشعارات مهمة من النظام',
+          safeTr('notif.chSystemName', fallback: 'إشعارات النظام'),
+          description: safeTr('notif.chSystemDesc',
+              fallback: 'إشعارات مهمة من النظام'),
           importance: Importance.max,
           enableVibration: true,
           enableLights: true,
         ),
-        const AndroidNotificationChannel(
+        AndroidNotificationChannel(
           'gym_chat',
-          'إشعارات الدردشة',
-          description: 'إشعارات الرسائل الجديدة',
+          safeTr('notif.chChatName', fallback: 'إشعارات الدردشة'),
+          description: safeTr('notif.chChatDesc',
+              fallback: 'إشعارات الرسائل الجديدة'),
           importance: Importance.high,
           enableVibration: true,
           enableLights: true,
@@ -273,7 +279,7 @@ class LocalNotificationService {
         tz.TZDateTime.from(time, tz.local),
         platformDetails,
         payload: notification.payload ?? notification.id,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
         UILocalNotificationDateInterpretation.absoluteTime,
       );
@@ -352,26 +358,30 @@ class LocalNotificationService {
   String _getChannelName(String channelId) {
     switch (channelId) {
       case 'gym_workout':
-        return 'تذكيرات التمرين';
+        return safeTr('notif.chWorkoutName', fallback: 'تذكيرات التمرين');
       case 'gym_subscription':
-        return 'إشعارات الاشتراك';
+        return safeTr('notif.chSubName', fallback: 'إشعارات الاشتراك');
       case 'gym_system':
-        return 'إشعارات النظام';
+        return safeTr('notif.chSystemName', fallback: 'إشعارات النظام');
       default:
-        return 'إشعارات عامة';
+        return safeTr('notif.chGeneralName', fallback: 'إشعارات عامة');
     }
   }
 
   String _getChannelDescription(String channelId) {
     switch (channelId) {
       case 'gym_workout':
-        return 'تذكيرات التمارين والأنشطة';
+        return safeTr('notif.chWorkoutDesc',
+            fallback: 'تذكيرات التمارين والأنشطة');
       case 'gym_subscription':
-        return 'إشعارات انتهاء وتجديد الاشتراك';
+        return safeTr('notif.chSubDesc',
+            fallback: 'إشعارات انتهاء وتجديد الاشتراك');
       case 'gym_system':
-        return 'إشعارات مهمة من النظام';
+        return safeTr('notif.chSystemDesc',
+            fallback: 'إشعارات مهمة من النظام');
       default:
-        return 'الإشعارات العامة للتطبيق';
+        return safeTr('notif.chGeneralDesc',
+            fallback: 'الإشعارات العامة للتطبيق');
     }
   }
 

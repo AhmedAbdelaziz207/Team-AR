@@ -5,19 +5,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/confirm_subscription/logic/confirm_subscription_cubit.dart';
 import 'package:team_ar/features/confirm_subscription/logic/confirm_subscription_state.dart';
 import 'package:team_ar/features/confirm_subscription/widget/confirm_subscription_form.dart';
 import 'package:team_ar/core/widgets/plans_list_card.dart';
 import 'package:team_ar/features/confirm_subscription/widget/register_bloc_listener.dart';
+import 'package:team_ar/features/payment/screens/payment_screen.dart';
 import '../../core/utils/app_local_keys.dart';
 import '../plans_screen/model/user_plan.dart';
 
 class ConfirmSubscriptionScreen extends StatefulWidget {
-  const ConfirmSubscriptionScreen({super.key, required this.userPlan});
+  const ConfirmSubscriptionScreen({
+    super.key,
+    required this.userPlan,
+    this.isAdminFlow = false,
+  });
 
   final UserPlan userPlan;
+  final bool isAdminFlow;
 
   @override
   State<ConfirmSubscriptionScreen> createState() =>
@@ -29,8 +36,10 @@ class _ConfirmSubscriptionScreenState extends State<ConfirmSubscriptionScreen> {
 
   @override
   void initState() {
-    final cubit = context.read<ConfirmSubscriptionCubit>();
-    cubit.userPlan = widget.userPlan;
+    context.read<ConfirmSubscriptionCubit>().configure(
+          plan: widget.userPlan,
+          isAdminFlow: widget.isAdminFlow,
+        );
     super.initState();
   }
 
@@ -121,33 +130,54 @@ class _ConfirmSubscriptionScreenState extends State<ConfirmSubscriptionScreen> {
               ),
               BlocBuilder<ConfirmSubscriptionCubit, ConfirmSubscriptionState>(
                 builder: (context, state) {
+                  final cubit = context.read<ConfirmSubscriptionCubit>();
+                  final bool isLoading = state is SubscriptionLoading;
                   return Align(
                     alignment: AlignmentDirectional.center,
-                    child: state is SubscriptionLoading
+                    child: isLoading
                         ? const CircularProgressIndicator()
                         : MaterialButton(
                             onPressed: () {
-                              final cubit =
-                                  context.read<ConfirmSubscriptionCubit>();
-                              if (cubit.formKey.currentState!.validate()) {
-                                cubit.subscribe();
+                              if (!cubit.formKey.currentState!.validate()) {
+                                return;
                               }
+                              if (cubit.isAdmin) {
+                                cubit.subscribe();
+                                return;
+                              }
+                              if (AppConstants.isReleasedValue) {
+                                _showSubscriptionViaAdminDialog(context);
+                                return;
+                              }
+                              final pending = cubit.buildPendingRegistration();
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => PaymentScreen(
+                                    pendingRegistration: pending,
+                                  ),
+                                ),
+                              );
                             },
                             color: AppColors.newPrimaryColor,
                             padding: EdgeInsets.symmetric(
-                                horizontal: 60.w, vertical: 4.h),
+                                horizontal: 48.w, vertical: 10.h),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12.r),
                             ),
                             child: Text(
-                              AppConstants.isReleasedValue
-                                  ? AppLocalKeys.createAccount.tr()
-                                  : AppLocalKeys.subscribe.tr(),
+                              cubit.isAdmin
+                                  ? AppLocalKeys.subscribe.tr()
+                                  : safeTr(
+                                      'authPlans.continueToPayment',
+                                      fallback: 'المتابعة للدفع والاشتراك',
+                                      context: context,
+                                    ),
                               style: Theme.of(context)
                                   .textTheme
                                   .headlineMedium
                                   ?.copyWith(
-                                      color: AppColors.white, fontSize: 18.sp),
+                                      color: AppColors.white, fontSize: 16.sp),
                             )),
                   );
                 },
@@ -156,6 +186,55 @@ class _ConfirmSubscriptionScreenState extends State<ConfirmSubscriptionScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _showSubscriptionViaAdminDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.lock_outline_rounded,
+                color: AppColors.newPrimaryColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                safeTr(
+                  'authPlans.subscribeAndActivateTitle',
+                  fallback: 'الاشتراك وتفعيل الحساب',
+                  context: ctx,
+                ),
+                style: const TextStyle(
+                    fontFamily: 'Cairo', fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          safeTr(
+            'authPlans.noFreeAccountMsg',
+            fallback:
+                'لا يمكن إنشاء حساب مجاني. يرجى إتمام سداد الاشتراك أو التواصل مع الإدارة لتفعيل حسابك.',
+            context: ctx,
+          ),
+          style: const TextStyle(fontFamily: 'Cairo', fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(
+              safeTr('common.ok', fallback: 'حسناً', context: ctx),
+              style: const TextStyle(
+                fontFamily: 'Cairo',
+                color: AppColors.newPrimaryColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

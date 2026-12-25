@@ -58,4 +58,9 @@ class Routes {
   static const String workoutBuilder = '/workoutBuilder';
   static const String coachMonitoring = '/coachMonitoring';
   static const String traineeMasterProfile = '/traineeMasterProfile';
+  static const String foodScanner = '/foodScanner';
+  static const String athleticRecord = '/athleticRecord';
+  // Pre-baked AI Assistant routes (unreachable while remote flags are OFF)
+  static const String aiAssistantHub = '/aiAssistantHub';
+  static const String aiFaqManager = '/aiFaqManager';
 }

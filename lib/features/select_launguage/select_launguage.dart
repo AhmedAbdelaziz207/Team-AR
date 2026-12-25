@@ -68,7 +68,7 @@ class _SelectLanguageState extends State<SelectLanguage> {
                   child: LanguageOption(
                     flagIcon: AppAssets.englishIcon,
                     language: AppLocalKeys.english.tr(),
-                    nativeLanguage: AppLocalKeys.english.tr(),
+                    nativeLanguage: 'English',
                     isSelected: isEnglishLangSelected,
                   ),
                 ),
@@ -82,7 +82,7 @@ class _SelectLanguageState extends State<SelectLanguage> {
                   child: LanguageOption(
                     flagIcon: AppAssets.arabicIcon,
                     language: AppLocalKeys.arabic.tr(),
-                    nativeLanguage: AppLocalKeys.arabic.tr(),
+                    nativeLanguage: 'العربية',
                     isSelected: isArabicLangSelected,
                   ),
                 ),
@@ -98,15 +98,18 @@ class _SelectLanguageState extends State<SelectLanguage> {
                 Align(
                   alignment: Alignment.center,
                   child: ElevatedButton(
-                    onPressed: () {
-                      if(isArabicLangSelected){
-                        context.setLocale(const Locale(AppConstants.languageArabicCode));
-                      }
-                      if(isEnglishLangSelected){
-                        context.setLocale(const Locale(AppConstants.languageEnglishCode));
-                      }
-
-                      setLanguageAndNavigate(isEnglishLangSelected, context);
+                    onPressed: () async {
+                      final code = isEnglishLangSelected
+                          ? AppConstants.languageEnglishCode
+                          : AppConstants.languageArabicCode;
+                      await SharedPreferencesHelper.setData(
+                        AppConstants.language,
+                        code,
+                      );
+                      if (!context.mounted) return;
+                      await context.setLocale(Locale(code));
+                      if (!context.mounted) return;
+                      Navigator.pushNamed(context, Routes.login);
                     },
                     style: ElevatedButton.styleFrom(
                       minimumSize: Size(150.w, 46.h),
@@ -151,19 +154,12 @@ class _SelectLanguageState extends State<SelectLanguage> {
   }
 }
 
-void setLanguageAndNavigate(bool isEnglish, context) async {
-  if (isEnglish) {
-    SharedPreferencesHelper.setData(
-        AppConstants.language, AppConstants.languageEnglishCode);
-  }
-  else {
-    SharedPreferencesHelper.setData(
-      AppConstants.language,
-      AppConstants.languageArabicCode,
-    );
-  }
-
-  // Navigator.pushNamed(context,  Routes.rootScreen);
-
- Navigator.pushNamed(context, Routes.login);
+Future<void> setLanguageAndNavigate(
+    bool isEnglish, BuildContext context) async {
+  final code = isEnglish
+      ? AppConstants.languageEnglishCode
+      : AppConstants.languageArabicCode;
+  await SharedPreferencesHelper.setData(AppConstants.language, code);
+  if (!context.mounted) return;
+  Navigator.pushNamed(context, Routes.login);
 }

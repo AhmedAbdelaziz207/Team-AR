@@ -4,10 +4,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/admin_panal/widget/admin_manage_card.dart';
 import 'package:team_ar/features/admin_panal/widget/change_language_section.dart';
 import 'package:team_ar/features/admin_panal/widget/logout_button.dart';
 import 'package:team_ar/features/admin_panal/widget/subscribed_users_section.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/sections/ai_feature_gate.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 import '../../core/di/dependency_injection.dart';
 import '../../core/routing/routes.dart';
 import '../home/admin/logic/trainees_cubit.dart';
@@ -18,6 +21,7 @@ class AdminPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    context.locale;
     return Scaffold(
       backgroundColor: AppColors.white,
       appBar: AppBar(
@@ -66,6 +70,41 @@ class AdminPanel extends StatelessWidget {
                       ),
                       SizedBox(height: 20.h),
                       AdminManageCard(
+                        title: safeTr(
+                          'homeUser.adminCameraCard',
+                          fallback: 'حاسبة السعرات بالكاميرا الذكية 📸',
+                          context: context,
+                        ),
+                        cardColor: AppColors.newPrimaryColor,
+                        onTap: () {
+                          Navigator.pushNamed(context, Routes.foodScanner);
+                        },
+                      ),
+                      AiAnyFeatureGate(
+                        builder: (ctx) => Padding(
+                          padding: EdgeInsets.only(top: 20.h),
+                          child: AdminManageCard(
+                            title: 'المساعد الذكي للكابتن ✨',
+                            cardColor: const Color(0xFF0F766E),
+                            onTap: () {
+                              final uid =
+                                  AiFeatureFlagsService.instance.currentUserId ??
+                                      '';
+                              Navigator.pushNamed(
+                                ctx,
+                                Routes.aiAssistantHub,
+                                arguments: {
+                                  'userId': uid,
+                                  'coachId': uid,
+                                  'isCoach': true,
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: 20.h),
+                      AdminManageCard(
                         title: AppLocalKeys.plans.tr(),
                         onTap: () {
                           Navigator.pushNamed(context, Routes.managePlansScreen);
@@ -73,7 +112,11 @@ class AdminPanel extends StatelessWidget {
                       ),
                       SizedBox(height: 20.h),
                       AdminManageCard(
-                        title: 'مكتبة التمارين ومنشئ الخطط 🏋️‍♂️',
+                        title: safeTr(
+                          'homeUser.adminWorkoutBuilderCard',
+                          fallback: 'مكتبة التمارين ومنشئ الخطط 🏋️‍♂️',
+                          context: context,
+                        ),
                         cardColor: const Color(0xFF102E50),
                         onTap: () {
                           Navigator.pushNamed(context, Routes.workoutBuilder, arguments: 1);

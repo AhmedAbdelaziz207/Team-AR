@@ -17,6 +17,8 @@ import '../../workout_v2/models/exercise_model.dart';
 import '../../workout_v2/models/workout_model.dart';
 import '../../workout_v2/repos/workout_repository_v2.dart';
 import '../services/workout_template_service.dart';
+import '../widgets/rest_day_builder_card.dart';
+import '../widgets/trainee_picker_sheet.dart';
 
 class WorkoutBuilderScreen extends StatefulWidget {
   final String? targetTraineeId;
@@ -39,12 +41,16 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
   // في وضع القوالب: 0: استعراض القوالب المحفوظة | 1: صياغة قالب جديد
   int _templateSubTab = 0;
 
-  // نوع الخطة: 0: تفاعلي ذكي 🏋️ | 1: خطة ملف PDF فقط 📄 | 2: نظام هجين متكامل 🌟
+  // نوع الخطة: 0: تفاعلي ذكي 🏋️ | 1: خطة ملف PDF فقط 📄 | 2: نظام هجين متكامل 🌟 | 3: يوم راحة واستشفاء 🔋
   int _planType = 0;
 
   TraineeModel? _selectedTrainee;
   List<TraineeModel> _allTrainees = [];
-  bool _isLoadingTrainees = false;
+  final ValueNotifier<List<TraineeModel>> _traineesNotifier =
+      ValueNotifier<List<TraineeModel>>(const []);
+  final ValueNotifier<bool> _isLoadingTraineesNotifier =
+      ValueNotifier<bool>(false);
+  List<WorkoutModel> _traineeAssignedDays = [];
 
   List<WorkoutTemplateModel> _allTemplates = [];
   bool _isLoadingTemplates = false;
@@ -59,10 +65,12 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
   final _titleCtrl = TextEditingController(text: 'Push Day');
   final _introVideoCtrl = TextEditingController();
   final _pdfUrlCtrl = TextEditingController();
+  final _restDayNotesCtrl = TextEditingController();
   final List<String> _selectedMuscles = ['الصدر', 'الترايسبس'];
   final List<_ExerciseDraft> _exercises = [];
 
   bool _isSaving = false;
+  bool _isSavingTemplate = false;
   String? _appliedTemplateId;
   String? _appliedTemplateTitle;
   String? _editingTemplateId;
@@ -74,6 +82,7 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     'اليوم الرابع',
     'اليوم الخامس',
     'اليوم السادس',
+    'اليوم السابع',
   ];
 
   // التحقق مما إذا كان التمرين الحالي موجوداً بالفعل في مكتبة التمارين
@@ -135,57 +144,108 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     _titleCtrl.dispose();
     _introVideoCtrl.dispose();
     _pdfUrlCtrl.dispose();
+    _restDayNotesCtrl.dispose();
+    _traineesNotifier.dispose();
+    _isLoadingTraineesNotifier.dispose();
     super.dispose();
   }
 
+  void _applyLoadedTrainees(List<TraineeModel> raw) {
+    final valid = raw
+        .where((u) => u.role?.toLowerCase() != 'admin' || u.endPackage != null)
+        .toList();
+    _allTrainees = valid;
+    _traineesNotifier.value = valid;
+
+    if (widget.targetTraineeId != null &&
+        widget.targetTraineeId!.isNotEmpty &&
+        _selectedTrainee == null) {
+      final match =
+          valid.where((t) => t.id == widget.targetTraineeId).firstOrNull;
+      if (match != null) {
+        _selectTrainee(match);
+        _activeMode = 0;
+      }
+    }
+  }
+
   Future<void> _loadTrainees() async {
-    setState(() => _isLoadingTrainees = true);
+    _isLoadingTraineesNotifier.value = true;
+    final repo = getIt<TraineesRepository>();
+
     try {
-      final res = await getIt<TraineesRepository>().getAllTrainees();
+      if (_allTrainees.isEmpty) {
+        final cached = await repo.getCachedAllTrainees();
+        if (mounted && cached.isNotEmpty) {
+          setState(() => _applyLoadedTrainees(cached));
+        }
+      }
+
+      final res = await repo.getAllTrainees();
+      if (!mounted) return;
+
       res.when(
         success: (list) {
-          if (mounted) {
-            final valid =
-                list.where((u) => u.role?.toLowerCase() != 'admin').toList();
-            setState(() {
-              _allTrainees = valid;
-              _isLoadingTrainees = false;
-
-              // إذا تم فتح الشاشة بمعرّف متدرب محدد، نختاره تلقائياً
-              if (widget.targetTraineeId != null &&
-                  widget.targetTraineeId!.isNotEmpty) {
-                final match = _allTrainees
-                    .where((t) => t.id == widget.targetTraineeId)
-                    .firstOrNull;
-                final chosen = match ??
-                    TraineeModel.fromJson({
-                      'id': widget.targetTraineeId,
-                      'userName': 'المتدرب المحدد',
-                    });
-                _selectTrainee(chosen);
-                _activeMode = 0;
-              }
-            });
+          setState(() {
+            _applyLoadedTrainees(list);
+          });
+          if (widget.targetTraineeId != null &&
+              widget.targetTraineeId!.isNotEmpty &&
+              _selectedTrainee == null) {
+            _selectTrainee(
+              TraineeModel.fromJson({
+                'id': widget.targetTraineeId,
+                'userName': 'المتدرب المحدد',
+              }),
+            );
+            _activeMode = 0;
           }
         },
         failure: (_) {
-          if (mounted) setState(() => _isLoadingTrainees = false);
+          if (widget.targetTraineeId != null &&
+              widget.targetTraineeId!.isNotEmpty &&
+              _selectedTrainee == null) {
+            _selectTrainee(
+              TraineeModel.fromJson({
+                'id': widget.targetTraineeId,
+                'userName': 'المتدرب المحدد',
+              }),
+            );
+            _activeMode = 0;
+          }
         },
       );
     } catch (_) {
-      if (mounted) setState(() => _isLoadingTrainees = false);
+      if (mounted &&
+          widget.targetTraineeId != null &&
+          widget.targetTraineeId!.isNotEmpty &&
+          _selectedTrainee == null) {
+        _selectTrainee(
+          TraineeModel.fromJson({
+            'id': widget.targetTraineeId,
+            'userName': 'المتدرب المحدد',
+          }),
+        );
+        _activeMode = 0;
+      }
+    } finally {
+      if (mounted) {
+        _isLoadingTraineesNotifier.value = false;
+      }
     }
   }
 
   void _selectTrainee(TraineeModel trainee) {
     setState(() {
       _selectedTrainee = trainee;
+      _traineeAssignedDays = [];
       _exercises.clear();
       _titleCtrl.text = 'Push Day';
       _selectedMuscles.clear();
       _selectedMuscles.addAll(['الصدر', 'الترايسبس']);
       _introVideoCtrl.clear();
       _pdfUrlCtrl.clear();
+      _restDayNotesCtrl.clear();
       _selectedPdfSystem = null;
       _planType = 0;
     });
@@ -194,51 +254,84 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     }
   }
 
+  void _applyWorkoutToForm(WorkoutModel existing) {
+    _titleCtrl.text = existing.title;
+    if (existing.dayOfWeek != null &&
+        _daysList.contains(existing.dayOfWeek!.trim())) {
+      _selectedDayLabel = existing.dayOfWeek!.trim();
+    }
+    _selectedMuscles.clear();
+    _selectedMuscles.addAll(existing.targetMuscles);
+    _introVideoCtrl.text = existing.introVideoUrl ?? '';
+    _restDayNotesCtrl.text = existing.restDayNotes ?? '';
+
+    if (existing.isRestDay) {
+      _planType = 3;
+      _pdfUrlCtrl.clear();
+      _selectedPdfSystem = null;
+      _exercises.clear();
+      return;
+    }
+
+    if (existing.pdfAttachmentUrl != null &&
+        existing.pdfAttachmentUrl!.isNotEmpty) {
+      _pdfUrlCtrl.text = existing.pdfAttachmentUrl!;
+      final match = _availablePdfSystems.firstWhere(
+        (s) => s.url == existing.pdfAttachmentUrl,
+        orElse: () => WorkoutSystemModel(
+          name: 'مرفق المتدرب (PDF)',
+          url: existing.pdfAttachmentUrl,
+        ),
+      );
+      _selectedPdfSystem = match;
+      _planType = existing.exercises.isEmpty ? 1 : 2;
+    } else {
+      _planType = 0;
+      _pdfUrlCtrl.clear();
+      _selectedPdfSystem = null;
+    }
+
+    _exercises.clear();
+    for (final ex in existing.exercises) {
+      _exercises.add(_ExerciseDraft(
+        name: ex.name,
+        technicalTip: ex.technicalTip ?? '',
+        videoUrl: ex.videoGuideUrl,
+        targetSets: ex.targetSets,
+        targetRepsRange: ex.targetRepsRange,
+        restSeconds: ex.restSeconds,
+        rir: ex.rir,
+        tempo: ex.tempo,
+      ));
+    }
+  }
+
+  void _handleSelectScheduleDay(String day) {
+    final matching = _traineeAssignedDays
+        .where((w) => w.dayOfWeek?.trim() == day)
+        .firstOrNull;
+    setState(() {
+      _selectedDayLabel = day;
+      if (matching != null) {
+        _applyWorkoutToForm(matching);
+      }
+    });
+  }
+
   Future<void> _loadTraineeExistingWorkout(String traineeId) async {
     try {
       final repo = getIt<WorkoutRepositoryV2>();
-      final existing = await repo.getWorkoutForTrainee(traineeId);
-      if (mounted && existing != null) {
-        setState(() {
-          _titleCtrl.text = existing.title;
-          _selectedMuscles.clear();
-          _selectedMuscles.addAll(existing.targetMuscles);
-          if (existing.introVideoUrl != null &&
-              existing.introVideoUrl!.isNotEmpty) {
-            _introVideoCtrl.text = existing.introVideoUrl!;
-          }
-          if (existing.pdfAttachmentUrl != null &&
-              existing.pdfAttachmentUrl!.isNotEmpty) {
-            _pdfUrlCtrl.text = existing.pdfAttachmentUrl!;
-            final match = _availablePdfSystems.firstWhere(
-              (s) => s.url == existing.pdfAttachmentUrl,
-              orElse: () => WorkoutSystemModel(
-                name: 'مرفق المتدرب (PDF)',
-                url: existing.pdfAttachmentUrl,
-              ),
-            );
-            _selectedPdfSystem = match;
-            _planType = existing.exercises.isEmpty ? 1 : 2;
-          } else {
-            _planType = 0;
-            _selectedPdfSystem = null;
-          }
-
-          _exercises.clear();
-          for (final ex in existing.exercises) {
-            _exercises.add(_ExerciseDraft(
-              name: ex.name,
-              technicalTip: ex.technicalTip ?? '',
-              videoUrl: ex.videoGuideUrl,
-              targetSets: ex.targetSets,
-              targetRepsRange: ex.targetRepsRange,
-              restSeconds: ex.restSeconds,
-              rir: ex.rir,
-              tempo: ex.tempo,
-            ));
-          }
-        });
-      }
+      final allDays = await repo.getAllWorkoutsForTrainee(traineeId);
+      final existing = allDays.isNotEmpty
+          ? allDays.first
+          : await repo.getWorkoutForTrainee(traineeId);
+      if (!mounted) return;
+      setState(() {
+        _traineeAssignedDays = allDays;
+        if (existing != null) {
+          _applyWorkoutToForm(existing);
+        }
+      });
     } catch (e) {
       log('Error loading existing trainee workout: $e');
     }
@@ -444,20 +537,30 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
         // كارت اختيار المتدرب الذكي (بدون كتابة ID نهائياً)
         _buildSmartTraineePickerCard(),
 
+        if (_selectedTrainee != null && _traineeAssignedDays.isNotEmpty) ...[
+          SizedBox(height: 12.h),
+          TraineeWeekScheduleStrip(
+            daysList: _daysList,
+            assignedDays: _traineeAssignedDays,
+            selectedDayLabel: _selectedDayLabel,
+            onSelectDay: _handleSelectScheduleDay,
+          ),
+        ],
+
         SizedBox(height: 14.h),
 
-        // شريط اختيار نوع الخطة التدريبية (تفاعلي ذكي | خطة PDF فقط | هجين متكامل)
+        // شريط اختيار نوع الخطة التدريبية (تفاعلي ذكي | PDF | هجين | يوم راحة)
         _buildPlanTypeSelector(),
 
         SizedBox(height: 14.h),
 
         // شريط تسريع العمل (قوالب سريعة + نسخ من متدرب آخر) - فقط لو تفاعلي أو هجين
-        if (_planType != 1) ...[
+        if (_planType != 1 && _planType != 3) ...[
           _buildQuickAssistToolbar(),
           SizedBox(height: 14.h),
         ],
 
-        // بيانات الخطة (العنوان، الفيديو العام)
+        // بيانات الخطة (اليوم، العنوان، الفيديو العام)
         _buildWorkoutMetadataSection(),
 
         // قسم إدارة ملف الـ PDF المرفق (مكتبة مركزية + رفع بدون روابط نصية)
@@ -466,8 +569,20 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
           _buildPdfAttachmentSection(),
         ],
 
-        // العضلات والتمارين (إذا كان تفاعلي أو هجين)
-        if (_planType != 1) ...[
+        // محتوى حسب النوع المختار
+        if (_planType == 3) ...[
+          SizedBox(height: 16.h),
+          RestDayBuilderCard(
+            notesController: _restDayNotesCtrl,
+            onApplyPreset: (title, note) {
+              setState(() {
+                _titleCtrl.text = title;
+                _restDayNotesCtrl.text = note;
+              });
+            },
+          ),
+          SizedBox(height: 20.h),
+        ] else if (_planType != 1) ...[
           SizedBox(height: 16.h),
           _buildMusclesSelectorSection(),
           SizedBox(height: 16.h),
@@ -486,7 +601,12 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
             onPressed: _isSaving ? null : _saveAndPublishWorkoutToTrainee,
             icon: _isSaving
                 ? const SizedBox.shrink()
-                : const Icon(Icons.rocket_launch_rounded, color: Colors.white),
+                : Icon(
+                    _planType == 3
+                        ? Icons.battery_charging_full_rounded
+                        : Icons.rocket_launch_rounded,
+                    color: Colors.white,
+                  ),
             label: _isSaving
                 ? const SizedBox(
                     width: 22,
@@ -496,9 +616,11 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                   )
                 : Text(
                     _selectedTrainee != null
-                        ? (_planType == 1
-                            ? 'حفظ وتفعيل خطة الـ PDF لـ (${_selectedTrainee!.userName ?? _selectedTrainee!.name ?? "المتدرب"}) 🚀'
-                            : 'حفظ وتفعيل الجدول لـ (${_selectedTrainee!.userName ?? _selectedTrainee!.name ?? "المتدرب"}) 🚀')
+                        ? (_planType == 3
+                            ? 'حفظ وتفعيل يوم الراحة لـ (${_selectedTrainee!.userName ?? _selectedTrainee!.name ?? "المتدرب"}) 🔋'
+                            : (_planType == 1
+                                ? 'حفظ وتفعيل خطة الـ PDF لـ (${_selectedTrainee!.userName ?? _selectedTrainee!.name ?? "المتدرب"}) 🚀'
+                                : 'حفظ وتفعيل الجدول لـ (${_selectedTrainee!.userName ?? _selectedTrainee!.name ?? "المتدرب"}) 🚀'))
                         : 'اختر متدرباً لتفعيل الخطة له 🚀',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -511,7 +633,9 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                   ),
             style: ElevatedButton.styleFrom(
               backgroundColor: _selectedTrainee != null
-                  ? AppColors.newPrimaryColor
+                  ? (_planType == 3
+                      ? const Color(0xFF0D9488)
+                      : AppColors.newPrimaryColor)
                   : Colors.grey[400],
               padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 0),
               shape: RoundedRectangleBorder(
@@ -522,7 +646,7 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
           ),
         ),
 
-        if (!_isAlreadyInTemplates) ...[
+        if (_planType != 3 && !_isAlreadyInTemplates) ...[
           SizedBox(height: 10.h),
 
           // خيار إضافي: حفظ نسخة من هذا التمرين في مكتبة التمارين
@@ -1186,16 +1310,27 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
           SizedBox(
             height: 52.h,
             child: ElevatedButton.icon(
-              onPressed: _saveCurrentPlanAsTemplate,
-              icon: Icon(
-                  _editingTemplateId != null
-                      ? Icons.check_circle_rounded
-                      : Icons.bookmark_add_rounded,
-                  color: Colors.white),
+              onPressed: _isSavingTemplate ? null : _saveCurrentPlanAsTemplate,
+              icon: _isSavingTemplate
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Icon(
+                      _editingTemplateId != null
+                          ? Icons.check_circle_rounded
+                          : Icons.bookmark_add_rounded,
+                      color: Colors.white),
               label: Text(
-                _editingTemplateId != null
-                    ? 'حفظ التعديلات في مكتبة التمارين 💾✅'
-                    : 'حفظ في مكتبة التمارين للاستخدام لاحقاً 💾',
+                _isSavingTemplate
+                    ? 'جاري الحفظ والمزامنة سحابياً...'
+                    : _editingTemplateId != null
+                        ? 'حفظ التعديلات في مكتبة التمارين 💾✅'
+                        : 'حفظ في مكتبة التمارين للاستخدام لاحقاً 💾',
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 14.5.sp,
@@ -1313,6 +1448,33 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                             ),
                           ),
                         ),
+                        if (tmpl.isCustom) ...[
+                          SizedBox(width: 6.w),
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 7.w, vertical: 2.5.h),
+                            decoration: BoxDecoration(
+                              color: tmpl.isSyncedToCloud
+                                  ? const Color(0xFF10B981)
+                                      .withValues(alpha: 0.12)
+                                  : Colors.amber.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6.r),
+                            ),
+                            child: Text(
+                              tmpl.isSyncedToCloud
+                                  ? '☁️ محفوظ سحابياً'
+                                  : '⏳ بانتظار المزامنة',
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 8.5.sp,
+                                fontWeight: FontWeight.bold,
+                                color: tmpl.isSyncedToCloud
+                                    ? const Color(0xFF047857)
+                                    : Colors.amber[800],
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     SizedBox(height: 4.h),
@@ -1626,6 +1788,18 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
               ),
               SizedBox(width: 8.w),
               _buildPlanTypeOption(
+                type: 3,
+                title: 'يوم راحة 🔋',
+                icon: Icons.battery_charging_full_rounded,
+                subtitle: 'استشفاء وراحة',
+                accentColor: const Color(0xFF0D9488),
+              ),
+            ],
+          ),
+          SizedBox(height: 8.h),
+          Row(
+            children: [
+              _buildPlanTypeOption(
                 type: 1,
                 title: 'خطة PDF فقط',
                 icon: Icons.picture_as_pdf_rounded,
@@ -1650,23 +1824,35 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     required String title,
     required IconData icon,
     required String subtitle,
+    Color? accentColor,
   }) {
     final isSelected = _planType == type;
+    final activeColor = accentColor ?? AppColors.newPrimaryColor;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _planType = type),
+        onTap: () => setState(() {
+          _planType = type;
+          if (type == 3 &&
+              (_titleCtrl.text.trim().isEmpty ||
+                  _titleCtrl.text.trim() == 'Push Day')) {
+            _titleCtrl.text = 'يوم راحة واستشفاء';
+          } else if (type != 3 &&
+              _titleCtrl.text.trim() == 'يوم راحة واستشفاء') {
+            _titleCtrl.text = 'Push Day';
+          }
+        }),
         borderRadius: BorderRadius.circular(10.r),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 4.w),
+          padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 6.w),
           decoration: BoxDecoration(
             color: isSelected
-                ? AppColors.newPrimaryColor.withValues(alpha: 0.1)
+                ? activeColor.withValues(alpha: 0.1)
                 : const Color(0xFFF9FAFB),
             borderRadius: BorderRadius.circular(10.r),
             border: Border.all(
               color: isSelected
-                  ? AppColors.newPrimaryColor
+                  ? activeColor
                   : Colors.grey.withValues(alpha: 0.2),
               width: isSelected ? 1.5 : 1.0,
             ),
@@ -1676,8 +1862,7 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
               Icon(
                 icon,
                 size: 22.sp,
-                color:
-                    isSelected ? AppColors.newPrimaryColor : Colors.grey[600],
+                color: isSelected ? activeColor : Colors.grey[600],
               ),
               SizedBox(height: 6.h),
               Text(
@@ -1689,8 +1874,7 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                   fontFamily: 'Cairo',
                   fontSize: 12.sp,
                   fontWeight: FontWeight.bold,
-                  color:
-                      isSelected ? AppColors.newPrimaryColor : AppColors.black,
+                  color: isSelected ? activeColor : AppColors.black,
                 ),
               ),
               SizedBox(height: 2.h),
@@ -2084,15 +2268,19 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
           SizedBox(height: 10.h),
           _inputField(
             controller: _titleCtrl,
-            label: _planType == 1
-                ? 'عنوان الخطة التدريبية (مثال: خطة تضخيم 4 أيام للمبتدئين)'
-                : 'عنوان الخطة / اليوم (مثال: Push Day - صدر وتراي)',
+            label: _planType == 3
+                ? 'عنوان يوم الراحة (مثال: يوم راحة واستشفاء عضلي)'
+                : (_planType == 1
+                    ? 'عنوان الخطة التدريبية (مثال: خطة تضخيم 4 أيام للمبتدئين)'
+                    : 'عنوان الخطة / اليوم (مثال: Push Day - صدر وتراي)'),
             icon: Icons.title_rounded,
           ),
           SizedBox(height: 10.h),
           _inputField(
             controller: _introVideoCtrl,
-            label: 'رابط فيديو التوجيه العام باليوتيوب (اختياري)',
+            label: _planType == 3
+                ? 'رابط فيديو إطالات أو استشفاء باليوتيوب (اختياري)'
+                : 'رابط فيديو التوجيه العام باليوتيوب (اختياري)',
             icon: Icons.video_library_rounded,
           ),
           SizedBox(height: 4.h),
@@ -2567,185 +2755,17 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     required String title,
     required ValueChanged<TraineeModel> onSelected,
   }) {
-    showModalBottomSheet(
+    if (_allTrainees.isEmpty && !_isLoadingTraineesNotifier.value) {
+      _loadTrainees();
+    }
+    showCoachTraineePickerSheet(
       context: context,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-      ),
-      builder: (ctx) {
-        String searchQuery = '';
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final filtered = _allTrainees.where((t) {
-              final name = (t.userName ?? t.name ?? '').toLowerCase();
-              final email = (t.email ?? '').toLowerCase();
-              final q = searchQuery.toLowerCase();
-              return name.contains(q) || email.contains(q);
-            }).toList();
-
-            return Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.75,
-              ),
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40.w,
-                      height: 4.h,
-                      decoration: BoxDecoration(
-                        color: Colors.grey[300],
-                        borderRadius: BorderRadius.circular(2.r),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.black,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  // حقل البحث الفوري
-                  TextField(
-                    onChanged: (val) {
-                      setSheetState(() => searchQuery = val);
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'ابحث بالاسم أو البريد الإلكتروني...',
-                      hintStyle: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 12.sp,
-                          color: Colors.grey[500]),
-                      prefixIcon: const Icon(Icons.search_rounded,
-                          color: AppColors.newPrimaryColor),
-                      filled: true,
-                      fillColor: const Color(0xFFF4F6F8),
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  Expanded(
-                    child: _isLoadingTrainees
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                                color: AppColors.newPrimaryColor))
-                        : filtered.isEmpty
-                            ? Center(
-                                child: Text('لا يوجد متدرب مطابق للبحث',
-                                    style: TextStyle(
-                                        fontFamily: 'Cairo',
-                                        color: Colors.grey[600])),
-                              )
-                            : ListView.separated(
-                                itemCount: filtered.length,
-                                separatorBuilder: (_, __) =>
-                                    SizedBox(height: 8.h),
-                                itemBuilder: (context, idx) {
-                                  final t = filtered[idx];
-                                  return InkWell(
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      onSelected(t);
-                                    },
-                                    borderRadius: BorderRadius.circular(12.r),
-                                    child: Container(
-                                      padding: EdgeInsets.all(10.w),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius:
-                                            BorderRadius.circular(12.r),
-                                        border: Border.all(
-                                            color: Colors.grey
-                                                .withValues(alpha: 0.15)),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Builder(
-                                            builder: (context) {
-                                              final imageProvider =
-                                                  _getTraineeImageProvider(
-                                                      t.image);
-                                              return CircleAvatar(
-                                                radius: 20.r,
-                                                backgroundColor: AppColors
-                                                    .newPrimaryColor
-                                                    .withValues(alpha: 0.1),
-                                                backgroundImage: imageProvider,
-                                                onBackgroundImageError:
-                                                    imageProvider != null
-                                                        ? (exception,
-                                                            stackTrace) {}
-                                                        : null,
-                                                child: imageProvider == null
-                                                    ? Icon(Icons.person,
-                                                        color: AppColors
-                                                            .newPrimaryColor,
-                                                        size: 20.sp)
-                                                    : null,
-                                              );
-                                            },
-                                          ),
-                                          SizedBox(width: 12.w),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  t.userName ??
-                                                      t.name ??
-                                                      'متدرب',
-                                                  style: TextStyle(
-                                                    fontFamily: 'Cairo',
-                                                    fontSize: 13.5.sp,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: AppColors.black,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  t.email ??
-                                                      t.phone ??
-                                                      'مسجل في التطبيق',
-                                                  style: TextStyle(
-                                                    fontFamily: 'Cairo',
-                                                    fontSize: 11.sp,
-                                                    color: Colors.grey[600],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const Icon(
-                                              Icons.arrow_forward_ios_rounded,
-                                              size: 14,
-                                              color: Colors.grey),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      title: title,
+      traineesListenable: _traineesNotifier,
+      isLoadingListenable: _isLoadingTraineesNotifier,
+      onRetry: _loadTrainees,
+      imageProviderBuilder: _getTraineeImageProvider,
+      onSelected: onSelected,
     );
   }
 
@@ -2770,7 +2790,8 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
               if (existing.introVideoUrl != null) {
                 _introVideoCtrl.text = existing.introVideoUrl!;
               }
-              if (existing.pdfAttachmentUrl != null) {
+              if (existing.pdfAttachmentUrl != null &&
+                  existing.pdfAttachmentUrl!.isNotEmpty) {
                 _pdfUrlCtrl.text = existing.pdfAttachmentUrl!;
                 final match = _availablePdfSystems.firstWhere(
                   (s) => s.url == existing.pdfAttachmentUrl,
@@ -2780,6 +2801,10 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                 );
                 _selectedPdfSystem = match;
                 _planType = 2;
+              } else {
+                _selectedPdfSystem = null;
+                _pdfUrlCtrl.clear();
+                _planType = 0;
               }
               _exercises.clear();
               for (final ex in existing.exercises) {
@@ -2999,7 +3024,8 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
       if (tmpl.introVideoUrl != null) {
         _introVideoCtrl.text = tmpl.introVideoUrl!;
       }
-      if (tmpl.pdfAttachmentUrl != null) {
+      if (tmpl.pdfAttachmentUrl != null &&
+          tmpl.pdfAttachmentUrl!.trim().isNotEmpty) {
         _pdfUrlCtrl.text = tmpl.pdfAttachmentUrl!;
         final match = _availablePdfSystems.firstWhere(
           (s) => s.url == tmpl.pdfAttachmentUrl,
@@ -3007,7 +3033,11 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
               name: 'مرفق التمرين (PDF)', url: tmpl.pdfAttachmentUrl),
         );
         _selectedPdfSystem = match;
-        if (_planType == 0) _planType = 2;
+        _planType = tmpl.exercises.isEmpty ? 1 : 2;
+      } else if (tmpl.exercises.isNotEmpty && _planType == 1) {
+        final hasExistingPdf =
+            _selectedPdfSystem != null || _pdfUrlCtrl.text.trim().isNotEmpty;
+        _planType = hasExistingPdf ? 2 : 0;
       }
       _exercises.clear();
       for (final ex in tmpl.exercises) {
@@ -3443,7 +3473,9 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     }
 
     // التحقق بناءً على نوع الخطة
-    if (_planType == 1) {
+    if (_planType == 3) {
+      // يوم راحة معتمد: لا يشترط تمارين أو ملف PDF
+    } else if (_planType == 1) {
       // وضع خطة PDF فقط
       if (_selectedPdfSystem == null && _pdfUrlCtrl.text.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3486,12 +3518,18 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     final coachId =
         await SharedPreferencesHelper.getString(AppConstants.userId) ?? 'coach';
 
-    final pdfUrl = _selectedPdfSystem?.url ??
-        (_pdfUrlCtrl.text.isNotEmpty ? _pdfUrlCtrl.text.trim() : null);
+    final String? pdfUrl = (_planType == 0 || _planType == 3)
+        ? null
+        : (_selectedPdfSystem?.url ??
+            (_pdfUrlCtrl.text.trim().isNotEmpty
+                ? _pdfUrlCtrl.text.trim()
+                : null));
 
     final workoutTitle = _titleCtrl.text.trim().isNotEmpty
         ? _titleCtrl.text.trim()
-        : (_selectedPdfSystem?.name ?? 'خطة تدريبية');
+        : (_planType == 3
+            ? 'يوم راحة واستشفاء'
+            : (_selectedPdfSystem?.name ?? 'خطة تدريبية'));
 
     log('================================================================');
     log('🚀 [WorkoutBuilder] بدء حفظ وتفعيل الخطة للمتدرب:');
@@ -3500,14 +3538,16 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
     log('   • Trainee Email: ${_selectedTrainee!.email}');
     log('   • Coach ID: $coachId');
     log('   • Plan Title: "$workoutTitle"');
-    log('   • Plan Mode: $_planType (0: تفاعلي ذكي, 1: ملف PDF فقط, 2: هجين)');
+    log('   • Plan Mode: $_planType (0: تفاعلي ذكي, 1: ملف PDF فقط, 2: هجين, 3: يوم راحة)');
     log('   • Muscles Targeted: $_selectedMuscles');
     log('   • Exercises Count: ${_exercises.length}');
     log('   • PDF Attachment: ${pdfUrl ?? "None"}');
     log('================================================================');
 
-    // 1. المزامنة الثنائية مع السيرفر القديم في حال وجود ملف PDF
-    if (_selectedPdfSystem?.id != null && _selectedTrainee!.id != null) {
+    // 1. المزامنة الثنائية مع السيرفر القديم فقط عند تفعيل خطة PDF أو هجين
+    if ((_planType == 1 || _planType == 2) &&
+        _selectedPdfSystem?.id != null &&
+        _selectedTrainee!.id != null) {
       try {
         final legacyRepo = getIt<WorkoutSystemRepository>();
         await legacyRepo.addWorkoutForUser(
@@ -3520,85 +3560,90 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
       }
     }
 
+    final isRestDay = _planType == 3;
+    final cleanRestNotes = _restDayNotesCtrl.text.trim();
     final workout = WorkoutModel(
       id: '',
       coachId: coachId,
       traineeId: _selectedTrainee!.id!,
       title: workoutTitle,
       dayOfWeek: _selectedDayLabel,
-      targetMuscles: _selectedMuscles,
+      targetMuscles: isRestDay ? const [] : _selectedMuscles,
       introVideoUrl:
           _introVideoCtrl.text.isNotEmpty ? _introVideoCtrl.text.trim() : null,
       pdfAttachmentUrl: pdfUrl,
+      isRestDay: isRestDay,
+      restDayNotes:
+          isRestDay && cleanRestNotes.isNotEmpty ? cleanRestNotes : null,
       createdAt: DateTime.now(),
     );
 
-    log('⏳ [WorkoutBuilder] إرسال طلب إنشاء الـ Workout إلى Supabase...');
-    final workoutId = await repo.createWorkout(workout);
+    final List<ExerciseModel> exercisesToInsert =
+        (_planType == 1 || _planType == 3)
+            ? const []
+            : _exercises
+                .asMap()
+                .entries
+                .map(
+                  (entry) => ExerciseModel(
+                    id: '',
+                    workoutId: '',
+                    name: entry.value.name,
+                    videoGuideUrl: entry.value.videoUrl,
+                    technicalTip: entry.value.technicalTip.isNotEmpty
+                        ? entry.value.technicalTip
+                        : null,
+                    targetSets: entry.value.targetSets,
+                    targetRepsRange: entry.value.targetRepsRange,
+                    restSeconds: entry.value.restSeconds,
+                    rir: entry.value.rir,
+                    tempo: entry.value.tempo,
+                    orderIndex: entry.key,
+                  ),
+                )
+                .toList();
+
+    log('⏳ [WorkoutBuilder] إرسال الخطة وتمارينها (${exercisesToInsert.length}) إلى Supabase...');
+    final workoutId = await repo.insertWorkoutWithExercises(
+      workout: workout,
+      exercises: exercisesToInsert,
+      clearStalePdfOnlyRows: _planType != 1,
+    );
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
 
     if (workoutId != null) {
-      log('🎉 [WorkoutBuilder] تم إنشاء الخطة بنجاح في Supabase! المعرّف: $workoutId');
-      int successfulExercises = 0;
-
-      // إذا كان هناك تمارين تفاعلية (في الوضع التفاعلي أو الهجين فقط):
-      if (_planType != 1) {
-        for (int i = 0; i < _exercises.length; i++) {
-          final d = _exercises[i];
-          final ex = ExerciseModel(
-            id: '',
-            workoutId: workoutId,
-            name: d.name,
-            videoGuideUrl: d.videoUrl,
-            technicalTip: d.technicalTip.isNotEmpty ? d.technicalTip : null,
-            targetSets: d.targetSets,
-            targetRepsRange: d.targetRepsRange,
-            restSeconds: d.restSeconds,
-            rir: d.rir,
-            tempo: d.tempo,
-            orderIndex: i,
-          );
-          final ok = await repo.addExercise(ex);
-          if (ok) {
-            successfulExercises++;
-          } else {
-            log('⚠️ [WorkoutBuilder] فشل إدخال التمرين #${i + 1}: ${d.name}');
-          }
-        }
-      }
-
-      log('📊 [WorkoutBuilder] اكتمل حفظ التمارين: $successfulExercises من أصل ${_exercises.length}');
-
-      setState(() => _isSaving = false);
-      if (mounted) {
-        final planTypeName = _planType == 1
-            ? 'خطة الـ PDF'
-            : (_planType == 2 ? 'النظام الهجين المتكامل' : 'الجدول التفاعلي');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-                'تم تفعيل $planTypeName بنجاح للمتدرب (${_selectedTrainee!.userName ?? _selectedTrainee!.name})! 🚀'),
-            backgroundColor: const Color(0xFF10B981),
-          ),
-        );
-        Navigator.pop(context, true);
-      }
+      log('🎉 [WorkoutBuilder] تم حفظ الخطة والتمارين بنجاح! المعرّف: $workoutId');
+      final planTypeName = _planType == 3
+          ? 'يوم الراحة ($_selectedDayLabel)'
+          : (_planType == 1
+              ? 'خطة الـ PDF'
+              : (_planType == 2 ? 'النظام الهجين المتكامل' : 'الجدول التفاعلي'));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              'تم تفعيل $planTypeName بنجاح للمتدرب (${_selectedTrainee!.userName ?? _selectedTrainee!.name})! ${_planType == 3 ? "🔋" : "🚀"}'),
+          backgroundColor:
+              _planType == 3 ? const Color(0xFF0D9488) : const Color(0xFF10B981),
+        ),
+      );
+      Navigator.pop(context, true);
     } else {
-      log('❌ [WorkoutBuilder] فشل إنشاء الخطة في السيرفر (workoutId returned null)');
-      setState(() => _isSaving = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-                'حدث خطأ أثناء حفظ الخطة في السيرفر، يرجى مراجعة تفاصيل السجل'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      log('❌ [WorkoutBuilder] فشل حفظ الخطة أو تمارينها في Supabase');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'تعذر حفظ الجدول والتمارين على الخادم، يرجى التأكد من الإنترنت والمحاولة مرة أخرى'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
   // حفظ الخطة الحالية مباشرة في مكتبة التمارين
   Future<void> _saveCurrentPlanAsTemplate() async {
+    if (_isSavingTemplate) return;
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3620,52 +3665,73 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
       return;
     }
 
-    final templateId =
-        _editingTemplateId ?? 'custom_${DateTime.now().millisecondsSinceEpoch}';
+    setState(() => _isSavingTemplate = true);
+    try {
+      final templateId =
+          _editingTemplateId ?? 'custom_${DateTime.now().millisecondsSinceEpoch}';
 
-    final newTemplate = WorkoutTemplateModel(
-      id: templateId,
-      title: title,
-      targetMuscles: List.from(_selectedMuscles),
-      introVideoUrl: _introVideoCtrl.text.trim().isNotEmpty
-          ? _introVideoCtrl.text.trim()
-          : null,
-      pdfAttachmentUrl: _selectedPdfSystem?.url ??
-          (_pdfUrlCtrl.text.trim().isNotEmpty ? _pdfUrlCtrl.text.trim() : null),
-      exercises: _exercises
-          .map((e) => ExerciseTemplateItem(
-                name: e.name,
-                technicalTip: e.technicalTip,
-                targetSets: e.targetSets,
-                targetRepsRange: e.targetRepsRange,
-                restSeconds: e.restSeconds,
-                rir: e.rir,
-                tempo: e.tempo,
-                videoUrl: e.videoUrl,
-              ))
-          .toList(),
-      isCustom: true,
-    );
+      final newTemplate = WorkoutTemplateModel(
+        id: templateId,
+        title: title,
+        targetMuscles: List.from(_selectedMuscles),
+        introVideoUrl: _introVideoCtrl.text.trim().isNotEmpty
+            ? _introVideoCtrl.text.trim()
+            : null,
+        pdfAttachmentUrl: _selectedPdfSystem?.url ??
+            (_pdfUrlCtrl.text.trim().isNotEmpty
+                ? _pdfUrlCtrl.text.trim()
+                : null),
+        exercises: _exercises
+            .map((e) => ExerciseTemplateItem(
+                  name: e.name,
+                  technicalTip: e.technicalTip,
+                  targetSets: e.targetSets,
+                  targetRepsRange: e.targetRepsRange,
+                  restSeconds: e.restSeconds,
+                  rir: e.rir,
+                  tempo: e.tempo,
+                  videoUrl: e.videoUrl,
+                ))
+            .toList(),
+        isCustom: true,
+      );
 
-    await WorkoutTemplateService.saveCustomTemplate(newTemplate);
-    await _loadTemplates(forceRefresh: true);
-    final wasEditing = _editingTemplateId != null;
-    setState(() {
-      _appliedTemplateId = newTemplate.id;
-      _appliedTemplateTitle = newTemplate.title;
-      _editingTemplateId = null;
-      _templateSubTab = 0;
-    });
+      final result = await WorkoutTemplateService.saveCustomTemplate(newTemplate);
+      await _loadTemplates(forceRefresh: true);
+      if (!mounted) return;
 
-    if (mounted) {
+      final wasEditing = _editingTemplateId != null;
+      setState(() {
+        _appliedTemplateId = result.template.id;
+        _appliedTemplateTitle = result.template.title;
+        _editingTemplateId = null;
+        _templateSubTab = 0;
+        _isSavingTemplate = false;
+      });
+
+      final String message = result.syncedToCloud
+          ? (wasEditing
+              ? 'تم تحديث وحفظ "$title" سحابياً بنجاح ☁️✅'
+              : 'تم حفظ الجدول "$title" في المكتبة وسحابياً بنجاح ☁️✅')
+          : 'تم حفظ "$title" محلياً وسيتم رفعه سحابياً تلقائياً عند توفر الإنترنت 💾';
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(wasEditing
-              ? 'تم تحديث وحفظ تعديلات قالب "$title" بنجاح! 💾✅'
-              : 'تم حفظ جدول "$title" في مكتبة التمارين بنجاح! 💾'),
-          backgroundColor: const Color(0xFF10B981),
+          content: Text(message),
+          backgroundColor:
+              result.syncedToCloud ? const Color(0xFF10B981) : Colors.orange[700],
         ),
       );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSavingTemplate = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذر حفظ الجدول: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
     }
   }
 
@@ -3735,19 +3801,25 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                 isCustom: true,
               );
 
-              await WorkoutTemplateService.saveCustomTemplate(newTemplate);
-              await _loadTemplates();
+              final result =
+                  await WorkoutTemplateService.saveCustomTemplate(newTemplate);
+              await _loadTemplates(forceRefresh: true);
 
               if (mounted) {
                 setState(() {
-                  _appliedTemplateId = newTemplate.id;
-                  _appliedTemplateTitle = newTemplate.title;
+                  _appliedTemplateId = result.template.id;
+                  _appliedTemplateTitle = result.template.title;
                 });
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content:
-                        Text('تم حفظ جدول "$name" في مكتبة التمارين بنجاح! 💾'),
-                    backgroundColor: const Color(0xFF10B981),
+                    content: Text(
+                      result.syncedToCloud
+                          ? 'تم حفظ جدول "$name" في المكتبة وسحابياً بنجاح ☁️✅'
+                          : 'تم حفظ جدول "$name" محلياً وسيتم رفعه سحابياً تلقائياً 💾',
+                    ),
+                    backgroundColor: result.syncedToCloud
+                        ? const Color(0xFF10B981)
+                        : Colors.orange[700],
                   ),
                 );
               }
@@ -4230,6 +4302,11 @@ class _WorkoutBuilderScreenState extends State<WorkoutBuilderScreen> {
                         }
 
                         setState(() {
+                          if (_planType == 1) {
+                            final hasExistingPdf = _selectedPdfSystem != null ||
+                                _pdfUrlCtrl.text.trim().isNotEmpty;
+                            _planType = hasExistingPdf ? 2 : 0;
+                          }
                           _exercises.add(_ExerciseDraft(
                             name: name,
                             technicalTip: tipCtrl.text.trim(),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/app_assets.dart';
@@ -33,7 +34,7 @@ class NavigationBuilder extends StatelessWidget {
                 color: AppColors.newPrimaryColor,
                 size: 30.sp,
               ),
-              label: 'Food',
+              label: safeTr('nav.home', fallback: 'الرئيسية', context: context),
             ),
             BottomNavigationBarItem(
               icon: ImageIcon(
@@ -46,7 +47,7 @@ class NavigationBuilder extends StatelessWidget {
                 color: AppColors.newPrimaryColor,
                 size: 30.sp,
               ),
-              label: 'Workouts',
+              label: safeTr('nav.workouts', fallback: 'التمارين', context: context),
             ),
             BottomNavigationBarItem(
               icon: ImageIcon(
@@ -59,7 +60,7 @@ class NavigationBuilder extends StatelessWidget {
                 color: AppColors.newPrimaryColor,
                 size: 30.sp,
               ),
-              label: 'Food',
+              label: safeTr('nav.food', fallback: 'التغذية', context: context),
             ),
             BottomNavigationBarItem(
               icon: Icon(
@@ -72,7 +73,7 @@ class NavigationBuilder extends StatelessWidget {
                 color: AppColors.newPrimaryColor,
                 size: 30.sp,
               ),
-              label: 'Chat',
+              label: safeTr('nav.chat', fallback: 'المحادثة', context: context),
             ),
             BottomNavigationBarItem(
               icon: Icon(
@@ -85,7 +86,7 @@ class NavigationBuilder extends StatelessWidget {
                 color: AppColors.newPrimaryColor,
                 size: 30.sp,
               ),
-              label: 'Profile',
+              label: safeTr('nav.profile', fallback: 'حسابي', context: context),
             ),
           ],
           onTap: (index) {

@@ -2,6 +2,7 @@ import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/utils/app_assets.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 class BannerCarouselSlider extends StatelessWidget {
   const BannerCarouselSlider({super.key});
@@ -11,19 +12,43 @@ class BannerCarouselSlider extends StatelessWidget {
     final List<Map<String, String>> items = [
       {
         "image": AppAssets.coachImage3,
-        "title": "الإستمرارية",
-        "text":
-            "هي المفتاح الحقيقي للوصول\n إلى أهدافك،استمر فالتحديات تصنع الأقوياء"
+        "title": safeTr(
+          'homeUser.bannerConsistencyTitle',
+          fallback: 'الإستمرارية',
+          context: context,
+        ),
+        "text": safeTr(
+          'homeUser.bannerConsistencyText',
+          fallback:
+              'هي المفتاح الحقيقي للوصول\n إلى أهدافك،استمر فالتحديات تصنع الأقوياء',
+          context: context,
+        ),
       },
       {
         "image": AppAssets.coachImage1,
-        "text": "اليوم أفضل من الأمس، وغدًا أفضل من اليوم",
-        "title": "انتقاء الوقت",
+        "text": safeTr(
+          'homeUser.bannerTimingText',
+          fallback: 'اليوم أفضل من الأمس، وغدًا أفضل من اليوم',
+          context: context,
+        ),
+        "title": safeTr(
+          'homeUser.bannerTimingTitle',
+          fallback: 'انتقاء الوقت',
+          context: context,
+        ),
       },
       {
         "image": AppAssets.coachImage2,
-        "text": "الطريق طويل لكنه يستحق العناء",
-        "title": "التحقيق",
+        "text": safeTr(
+          'homeUser.bannerAchievementText',
+          fallback: 'الطريق طويل لكنه يستحق العناء',
+          context: context,
+        ),
+        "title": safeTr(
+          'homeUser.bannerAchievementTitle',
+          fallback: 'التحقيق',
+          context: context,
+        ),
       },
     ];
 
@@ -61,8 +86,8 @@ class BannerCarouselSlider extends StatelessWidget {
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
                       colors: [
-                        Colors.black.withOpacity(0.5),
-                        Colors.black87.withOpacity(0.4),
+                        Colors.black.withValues(alpha: 0.5),
+                        Colors.black87.withValues(alpha: 0.4),
                       ],
                     ),
                   ),

@@ -7,6 +7,9 @@
 # It is not a secret and can be shared publicly.
 app_id: 0ea9c38e-45fc-4bff-87a8-da82dbed1bbe
 
+# Pin Flutter version so every future Shorebird patch matches this store release.
+flutter_version: 3.47.8
+
 # auto_update controls if Shorebird should automatically update in the background on launch.
 # If auto_update: false, you will need to use package:shorebird_code_push to trigger updates.
 # https://pub.dev/packages/shorebird_code_push

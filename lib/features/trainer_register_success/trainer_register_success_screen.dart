@@ -2,8 +2,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:team_ar/core/network/jwt_helper.dart';
+import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/trainer_register_success/model/register_success_model.dart';
@@ -103,9 +106,27 @@ class TrainerRegistrationSuccess extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: () {
+                  onPressed: () async {
+                    final token = await SharedPreferencesHelper.getString(
+                      AppConstants.token,
+                    );
+                    final role = await SharedPreferencesHelper.getString(
+                      AppConstants.userRole,
+                    );
+                    final isRealAdmin =
+                        await SharedPreferencesHelper.getBool('is_real_admin');
+                    final normRole = role?.toLowerCase().trim() ?? '';
+                    final hasActiveAdminSession = token != null &&
+                        token.trim().isNotEmpty &&
+                        !JwtHelper.isTokenExpired(token) &&
+                        (isRealAdmin ||
+                            normRole == 'admin' ||
+                            normRole == 'adimn' ||
+                            normRole == 'administrator');
+
+                    if (!context.mounted) return;
                     Navigator.of(context).pushNamedAndRemoveUntil(
-                      Routes.adminLanding,
+                      hasActiveAdminSession ? Routes.adminLanding : Routes.login,
                       (route) => false,
                     );
                   },

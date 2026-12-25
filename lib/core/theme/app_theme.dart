@@ -4,7 +4,11 @@ import 'app_colors.dart';
 
 ThemeData appTheme(context) => ThemeData(
       useMaterial3: false,
-  elevatedButtonTheme: ElevatedButtonThemeData(
+      inputDecorationTheme: const InputDecorationTheme(
+        floatingLabelBehavior: FloatingLabelBehavior.auto,
+        alignLabelWithHint: true,
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           minimumSize: Size(250.w, 50.h),
           backgroundColor: AppColors.mediumLavender,

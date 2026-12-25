@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 class DoneButton extends StatefulWidget {
   final bool isDone;
@@ -113,7 +114,9 @@ class _DoneButtonState extends State<DoneButton>
                 ),
                 SizedBox(width: 6.w),
                 Text(
-                  widget.isDone ? "مكتملة" : "تم الأكل",
+                  widget.isDone
+                      ? safeTr('diet.completedBadge', fallback: 'مكتملة', context: context)
+                      : safeTr('diet.markEatenBtn', fallback: 'تم الأكل', context: context),
                   style: TextStyle(
                     fontFamily: "Cairo",
                     fontSize: 12.sp,

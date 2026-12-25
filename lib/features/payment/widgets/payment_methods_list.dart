@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/payment/model/payment_model.dart';
 
 class PaymentMethodsList extends StatelessWidget {
@@ -21,7 +22,11 @@ class PaymentMethodsList extends StatelessWidget {
               Icon(Icons.payment_rounded, color: AppColors.newPrimaryColor, size: 28.sp),
               SizedBox(width: 10.w),
               Text(
-                'اختر طريقة الدفع',
+                safeTr(
+                  'pay.selectPaymentTitle',
+                  fallback: 'اختر طريقة الدفع',
+                  context: context,
+                ),
                 style: TextStyle(
                   fontSize: 20.sp,
                   fontWeight: FontWeight.bold,
@@ -96,7 +101,11 @@ class _PaymentMethodCard extends StatelessWidget {
                         Padding(
                           padding: EdgeInsets.only(top: 4.h),
                           child: Text(
-                            'سيتم توجيهك لصفحة الدفع',
+                            safeTr(
+                              'pay.redirectHint',
+                              fallback: 'سيتم توجيهك لصفحة الدفع',
+                              context: context,
+                            ),
                             style: TextStyle(
                               fontSize: 12.sp,
                               color: Colors.grey.shade500,

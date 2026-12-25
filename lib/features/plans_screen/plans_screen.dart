@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/plans_screen/logic/user_plans_cubit.dart';
 import 'package:team_ar/features/plans_screen/logic/user_plans_state.dart';
@@ -10,7 +11,9 @@ import 'package:team_ar/features/plans_screen/widget/plans_list.dart';
 import '../../core/theme/app_colors.dart';
 
 class PlansScreen extends StatefulWidget {
-  const PlansScreen({super.key});
+  const PlansScreen({super.key, this.isAdminFlow = false});
+
+  final bool isAdminFlow;
 
   @override
   State<PlansScreen> createState() => _PlansScreenState();
@@ -19,7 +22,6 @@ class PlansScreen extends StatefulWidget {
 class _PlansScreenState extends State<PlansScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  String title = "مع ك.احمد رمضان شخصيا";
 
   @override
   void initState() {
@@ -34,17 +36,19 @@ class _PlansScreenState extends State<PlansScreen>
   }
 
   void _handleTabSelection() {
-    if (!_tabController.indexIsChanging) {
-      setState(() {
-        title = _tabController.index == 0
-            ? "مع ك.احمد رمضان شخصيا"
-            : "مع احد مدربين التيم ";
-      });
+    if (!_tabController.indexIsChanging && mounted) {
+      setState(() {});
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    context.locale;
+    final title = _tabController.index == 0
+        ? safeTr('authPlans.withCoachAhmed',
+            fallback: 'مع ك. أحمد رمضان شخصياً', context: context)
+        : safeTr('authPlans.withTeamCoach',
+            fallback: 'مع أحد مدربين التيم', context: context);
     return Scaffold(
       backgroundColor: AppColors.white,
       appBar: AppBar(
@@ -118,8 +122,14 @@ class _PlansScreenState extends State<PlansScreen>
                       child: TabBarView(
                         controller: _tabController,
                         children: [
-                          PlansList(plans: vipPlans), // VIP Plans
-                          PlansList(plans: normalPlans), // Normal Plans
+                          PlansList(
+                            plans: vipPlans,
+                            isAdminFlow: widget.isAdminFlow,
+                          ), // VIP Plans
+                          PlansList(
+                            plans: normalPlans,
+                            isAdminFlow: widget.isAdminFlow,
+                          ), // Normal Plans
                         ],
                       ),
                     );

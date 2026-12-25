@@ -12,6 +12,7 @@ import 'package:team_ar/features/home/admin/repos/trainees_repository.dart';
 import '../../../core/common/notification_type_enum.dart';
 import '../../../core/prefs/shared_pref_manager.dart';
 import '../../../core/utils/app_constants.dart';
+import '../../../core/utils/safe_tr.dart';
 import '../../../core/routing/navigation_service.dart';
 
 class FirebaseNotificationsServices {
@@ -84,8 +85,10 @@ class FirebaseNotificationsServices {
       RemoteMessage message) {
     return NotificationModel(
       id: message.messageId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-      title: message.notification?.title ?? "إشعار جديد",
-      body: message.notification?.body ?? "لديك إشعار جديد",
+      title: message.notification?.title ??
+          safeTr('notif.defaultNewTitle', fallback: 'إشعار جديد'),
+      body: message.notification?.body ??
+          safeTr('notif.defaultNewBody', fallback: 'لديك إشعار جديد'),
       type: _getNotificationTypeFromData(message.data),
       createdAt: message.sentTime ?? DateTime.now(),
       payload: message.data.isNotEmpty ? jsonEncode(message.data) : null,
@@ -154,8 +157,10 @@ class FirebaseNotificationsServices {
         NotificationModel(
           id: message.messageId ??
               DateTime.now().millisecondsSinceEpoch.toString(),
-          title: message.notification?.title ?? "إشعار جديد",
-          body: message.notification?.body ?? "لديك إشعار جديد",
+          title: message.notification?.title ??
+              safeTr('notif.defaultNewTitle', fallback: 'إشعار جديد'),
+          body: message.notification?.body ??
+              safeTr('notif.defaultNewBody', fallback: 'لديك إشعار جديد'),
           type: notificationType,
           createdAt: message.sentTime ?? DateTime.now(),
           payload: message.data.isNotEmpty ? jsonEncode(message.data) : null,
@@ -304,8 +309,12 @@ class FirebaseNotificationsServices {
     try {
       final testNotification = NotificationModel(
         id: 'test_${DateTime.now().millisecondsSinceEpoch}',
-        title: '🔔 إشعار تجريبي',
-        body: 'هذا إشعار تجريبي للتأكد من عمل النظام بشكل صحيح',
+        title: safeTr('notif.testGeneralTitle',
+            fallback: '🔔 إشعار تجريبي'),
+        body: safeTr(
+          'notif.testGeneralBody',
+          fallback: 'هذا إشعار تجريبي للتأكد من عمل النظام بشكل صحيح',
+        ),
         type: NotificationType.system,
         createdAt: DateTime.now(),
         isRead: false,

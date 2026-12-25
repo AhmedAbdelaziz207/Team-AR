@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/safe_tr.dart';
 
 class SubscriptionWarningDialog extends StatelessWidget {
   final int daysRemaining;
@@ -44,7 +45,11 @@ class SubscriptionWarningDialog extends StatelessWidget {
 
             // عنوان
             Text(
-              'تنبيه انتهاء الاشتراك',
+              safeTr(
+                'sub.expiryAlertTitle',
+                fallback: 'تنبيه انتهاء الاشتراك',
+                context: context,
+              ),
               style: TextStyle(
                 fontSize: 18.sp,
                 fontWeight: FontWeight.bold,
@@ -57,7 +62,15 @@ class SubscriptionWarningDialog extends StatelessWidget {
 
             // رسالة
             Text(
-              'اشتراكك سينتهي خلال $daysRemaining ${daysRemaining == 1 ? 'يوم' : 'أيام'}. جدد اشتراكك الآن لتجنب انقطاع الخدمة.',
+              safeTr(
+                'sub.expiryAlertBody',
+                fallback:
+                    'اشتراكك سينتهي خلال $daysRemaining ${daysRemaining == 1 ? 'يوم' : 'أيام'}. جدد اشتراكك الآن لتجنب انقطاع الخدمة.',
+                args: [
+                  '$daysRemaining ${daysRemaining == 1 ? safeTr('common.dayLabel', fallback: 'يوم', context: context) : safeTr('common.daysLabel', fallback: 'أيام', context: context)}',
+                ],
+                context: context,
+              ),
               style: TextStyle(
                 fontSize: 14.sp,
                 color: AppColors.grey,
@@ -82,7 +95,8 @@ class SubscriptionWarningDialog extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      'لاحقاً',
+                      safeTr('common.later',
+                          fallback: 'لاحقاً', context: context),
                       style: TextStyle(
                         fontSize: 14.sp,
                         color: AppColors.grey,
@@ -104,7 +118,8 @@ class SubscriptionWarningDialog extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      'تجديد الآن',
+                      safeTr('sub.renewShort',
+                          fallback: 'تجديد الآن', context: context),
                       style: TextStyle(
                         fontSize: 14.sp,
                         color: AppColors.white,

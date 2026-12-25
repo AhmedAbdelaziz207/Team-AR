@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/custom_text_form_field.dart';
 import 'package:team_ar/features/complete_data/logic/complete_data_cubit.dart';
 
@@ -88,6 +89,7 @@ class _CompleteDataScreenState extends State<CompleteDataScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.locale;
     final cubit = context.read<CompleteDataCubit>();
 
     return Scaffold(
@@ -429,28 +431,20 @@ class _CompleteDataScreenState extends State<CompleteDataScreen> {
           suffixIcon: Icons.flag_outlined,
         ),
         SizedBox(height: 16.h),
-        Row(
-          children: [
-            Expanded(
-              child: CustomTextFormField(
-                key: const ValueKey('numberOfDays'),
-                controller: cubit.numberOfDaysController,
-                hintText: AppLocalKeys.numberOfDaysForTraining.tr(),
-                keyboardType: TextInputType.number,
-                suffixIcon: Icons.calendar_today_outlined,
-              ),
-            ),
-            SizedBox(width: 12.w),
-            Expanded(
-              child: CustomTextFormField(
-                key: const ValueKey('numberOfMeals'),
-                controller: cubit.numberOfMealsController,
-                hintText: AppLocalKeys.numberOfMeals.tr(),
-                keyboardType: TextInputType.number,
-                suffixIcon: Icons.restaurant_outlined,
-              ),
-            ),
-          ],
+        CustomTextFormField(
+          key: const ValueKey('numberOfDays'),
+          controller: cubit.numberOfDaysController,
+          hintText: AppLocalKeys.numberOfDaysForTraining.tr(),
+          keyboardType: TextInputType.number,
+          suffixIcon: Icons.calendar_today_outlined,
+        ),
+        SizedBox(height: 16.h),
+        CustomTextFormField(
+          key: const ValueKey('numberOfMeals'),
+          controller: cubit.numberOfMealsController,
+          hintText: AppLocalKeys.numberOfMeals.tr(),
+          keyboardType: TextInputType.number,
+          suffixIcon: Icons.restaurant_outlined,
         ),
         SizedBox(height: 16.h),
         CustomTextFormField(
@@ -613,7 +607,11 @@ class _CompleteDataScreenState extends State<CompleteDataScreen> {
           CustomTextFormField(
             key: ValueKey(keyName),
             controller: detailsController,
-            hintText: 'التفاصيل (يرجى التوضيح)',
+            hintText: safeTr(
+              'common.detailsPlaceholder',
+              fallback: 'التفاصيل (يرجى التوضيح)',
+              context: context,
+            ),
             isMultiline: true,
             validator: (value) => null,
           ),

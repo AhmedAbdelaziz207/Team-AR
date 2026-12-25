@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/payment/model/payment_model.dart';
 import 'package:team_ar/features/payment/repository/payment_repository.dart';
 import 'package:team_ar/features/plans_screen/model/user_plan.dart';
@@ -52,7 +53,14 @@ class PaymentCubit extends Cubit<PaymentState> {
         // Filter to MasterCard only
         final masterOnly = _filterToMastercard(response.data!);
         if (masterOnly.isEmpty) {
-          emit(PaymentMethodsError('طريقة الدفع MasterCard غير متاحة حالياً'));
+          emit(
+            PaymentMethodsError(
+              safeTr(
+                'pay.mastercardUnavailable',
+                fallback: 'طريقة الدفع MasterCard غير متاحة حالياً',
+              ),
+            ),
+          );
           return;
         }
 
@@ -61,13 +69,22 @@ class PaymentCubit extends Cubit<PaymentState> {
       } else {
         final errorMessage = response.message.isNotEmpty
             ? response.message
-            : 'لا توجد طرق دفع متاحة حالياً';
+            : safeTr(
+                'pay.noMethodsAvailable',
+                fallback: 'لا توجد طرق دفع متاحة حالياً',
+              );
         emit(PaymentMethodsError(errorMessage));
       }
     } catch (e) {
       debugPrint('خطأ في الحصول على طرق الدفع: $e');
-      emit(PaymentMethodsError(
-          'حدث خطأ أثناء تحميل طرق الدفع. يرجى المحاولة مرة أخرى'));
+      emit(
+        PaymentMethodsError(
+          safeTr(
+            'pay.methodsLoadError',
+            fallback: 'حدث خطأ أثناء تحميل طرق الدفع. يرجى المحاولة مرة أخرى',
+          ),
+        ),
+      );
     }
   }
 
@@ -162,18 +179,35 @@ class PaymentCubit extends Cubit<PaymentState> {
         final hasFawry = (_currentPaymentData!.fawryCode != null && _currentPaymentData!.fawryCode!.isNotEmpty);
         final hasWallet = (_currentPaymentData!.walletReference != null && _currentPaymentData!.walletReference!.isNotEmpty);
         if (!hasRedirect && !hasFawry && !hasWallet) {
-          emit(PaymentError('تعذر الحصول على رابط الدفع من مزود الخدمة. يرجى المحاولة مرة أخرى أو اختيار طريقة دفع مختلفة.'));
+          emit(
+            PaymentError(
+              safeTr(
+                'pay.paymentLinkError',
+                fallback:
+                    'تعذر الحصول على رابط الدفع من مزود الخدمة. يرجى المحاولة مرة أخرى أو اختيار طريقة دفع مختلفة.',
+              ),
+            ),
+          );
           return;
         }
 
         emit(PaymentCreated(_currentPaymentData!));
       } else {
-        final errorMessage = response.message.isNotEmpty ? response.message : 'فشل في إنشاء الفاتورة';
+        final errorMessage = response.message.isNotEmpty
+            ? response.message
+            : safeTr('pay.invoiceCreateFailed', fallback: 'فشل في إنشاء الفاتورة');
         emit(PaymentError(errorMessage));
       }
     } catch (e) {
       debugPrint('خطأ في إنشاء الدفع: $e');
-      emit(PaymentError('حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى'));
+      emit(
+        PaymentError(
+          safeTr(
+            'pay.unexpectedError',
+            fallback: 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى',
+          ),
+        ),
+      );
     }
   }
 
@@ -312,6 +346,84 @@ class PaymentCubit extends Cubit<PaymentState> {
 
 
 
+  /// Verifies an existing invoice (e.g. Fawry/Wallet) against Fawaterk's API
+  /// before allowing account activation or payment success navigation.
+  Future<void> verifyManualPaymentStatus(String invoiceId) async {
+    if (state is PaymentVerifying) return;
+    emit(PaymentVerifying());
+
+    try {
+      final response = await _repository.verifyPaymentWithRetry(
+        invoiceId,
+        maxRetries: 3,
+        retryDelay: const Duration(seconds: 2),
+      );
+      if (isClosed) return;
+
+      if (response.isSuccess && response.data != null) {
+        final status = response.data!.paymentStatus;
+        if (status == PaymentStatus.paid) {
+          await _handleSuccessfulPayment();
+          return;
+        }
+        if (status == PaymentStatus.failed) {
+          emit(PaymentFailed(
+            safeTr(
+              'pay.paymentFailed',
+              fallback: 'فشلت عملية الدفع. يرجى المحاولة مرة أخرى',
+            ),
+            _currentPaymentData,
+            _currentPlan,
+          ));
+          return;
+        }
+        if (status == PaymentStatus.expired) {
+          emit(PaymentExpired(
+            safeTr(
+              'pay.invoiceExpired',
+              fallback: 'انتهت صلاحية الفاتورة. يرجى إنشاء فاتورة جديدة',
+            ),
+            _currentPaymentData,
+            _currentPlan,
+          ));
+          return;
+        }
+        if (status == PaymentStatus.cancelled) {
+          emit(PaymentCancelled(
+            safeTr('pay.paymentCancelled', fallback: 'تم إلغاء عملية الدفع'),
+            _currentPaymentData,
+            _currentPlan,
+          ));
+          return;
+        }
+      }
+
+      emit(PaymentError(
+        safeTr(
+          'pay.paymentPendingVerification',
+          fallback:
+              'لم يتم تأكيد سداد الفاتورة بعد. يرجى إتمام الدفع أولاً ثم إعادة التحقق.',
+        ),
+      ));
+      if (!isClosed && _currentPaymentData != null) {
+        emit(PaymentCreated(_currentPaymentData!));
+      }
+    } catch (e) {
+      debugPrint('خطأ أثناء التحقق من حالة الفاتورة: $e');
+      if (!isClosed) {
+        emit(PaymentError(
+          safeTr(
+            'pay.verifyStatusError',
+            fallback: 'تعذر التحقق من حالة الدفع حالياً، يرجى المحاولة مرة أخرى.',
+          ),
+        ));
+        if (_currentPaymentData != null) {
+          emit(PaymentCreated(_currentPaymentData!));
+        }
+      }
+    }
+  }
+
   // معالجة حالات الدفع في التحقق الفوري
   Future<void> _handleSinglePaymentStatus(PaymentStatus paymentStatus) async {
     switch (paymentStatus) {
@@ -326,21 +438,27 @@ class PaymentCubit extends Cubit<PaymentState> {
         break;
       case PaymentStatus.failed:
         emit(PaymentFailed(
-          'فشلت عملية الدفع. يرجى المحاولة مرة أخرى',
+          safeTr(
+            'pay.paymentFailed',
+            fallback: 'فشلت عملية الدفع. يرجى المحاولة مرة أخرى',
+          ),
           _currentPaymentData,
           _currentPlan,
         ));
         break;
       case PaymentStatus.expired:
         emit(PaymentExpired(
-          'انتهت صلاحية الفاتورة. يرجى إنشاء فاتورة جديدة',
+          safeTr(
+            'pay.invoiceExpired',
+            fallback: 'انتهت صلاحية الفاتورة. يرجى إنشاء فاتورة جديدة',
+          ),
           _currentPaymentData,
           _currentPlan,
         ));
         break;
       case PaymentStatus.cancelled:
         emit(PaymentCancelled(
-          'تم إلغاء عملية الدفع',
+          safeTr('pay.paymentCancelled', fallback: 'تم إلغاء عملية الدفع'),
           _currentPaymentData,
           _currentPlan,
         ));
@@ -352,7 +470,9 @@ class PaymentCubit extends Cubit<PaymentState> {
     debugPrint('=== معالجة نجاح الدفع ===');
 
     if (_currentPaymentData == null || _currentPlan == null) {
-      emit(PaymentError('معلومات الدفع غير مكتملة'));
+      emit(PaymentError(
+        safeTr('pay.incompletePaymentInfo', fallback: 'معلومات الدفع غير مكتملة'),
+      ));
       return;
     }
 
@@ -369,8 +489,14 @@ class PaymentCubit extends Cubit<PaymentState> {
       ));
     } catch (e) {
       debugPrint('خطأ في معالجة نجاح الدفع: $e');
-      emit(PaymentError('تم الدفع بنجاح لكن حدث خطأ تقني.\n'
-          'يرجى الاتصال بالدعم مع رقم الفاتورة: ${_currentPaymentData!.invoiceId}'));
+      emit(PaymentError(
+        safeTr(
+          'pay.paidTechError',
+          fallback:
+              'تم الدفع بنجاح لكن حدث خطأ تقني.\nيرجى الاتصال بالدعم مع رقم الفاتورة: ${_currentPaymentData!.invoiceId}',
+          args: ['${_currentPaymentData!.invoiceId}'],
+        ),
+      ));
     }
   }
 

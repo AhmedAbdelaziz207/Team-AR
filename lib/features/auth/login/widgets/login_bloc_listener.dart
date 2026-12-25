@@ -26,11 +26,27 @@ class LoginBlocListener extends StatelessWidget {
       listener: (BuildContext context, LoginState state) {
         state.whenOrNull(
           loginFailure: (apiErrorModel) {
-            showCustomDialog(
-              context,
-              title: AppLocalKeys.loginError.tr(),
-              message: apiErrorModel.getErrorsMessage() ?? '',
-            );
+            final code = apiErrorModel.statusCode;
+            final isTransientNetworkError =
+                code == null || code == 408 || code >= 500;
+            final isAr = context.locale.languageCode == 'ar';
+            if (isTransientNetworkError) {
+              showCustomDialog(
+                context,
+                title: AppLocalKeys.loginError.tr(),
+                message: apiErrorModel.getErrorsMessage() ?? '',
+                confirmText: isAr ? 'إعادة المحاولة' : 'Retry',
+                cancelText: isAr ? 'إغلاق' : 'Close',
+                onConfirm: () => context.read<LoginCubit>().retryLastLogin(),
+                onCancel: () {},
+              );
+            } else {
+              showCustomDialog(
+                context,
+                title: AppLocalKeys.loginError.tr(),
+                message: apiErrorModel.getErrorsMessage() ?? '',
+              );
+            }
           },
           loginSuccess: (loginResponse) {
             navigateToHomeScreen(context, loginResponse);
@@ -114,14 +130,10 @@ class LoginBlocListener extends StatelessWidget {
     }
 
     // 3) TRAINEE / USER FLOW:
-    bool isUnpaid = loginResponse.isPaid == false;
+    final bool isUnpaid = loginResponse.isPaid == false;
     final userId = loginResponse.id ?? '';
 
-    final hasPaidLocally = userId.isNotEmpty
-        ? await SharedPreferencesHelper.getBool('has_completed_payment_$userId')
-        : false;
-
-    if (isUnpaid && !hasPaidLocally) {
+    if (isUnpaid) {
       if (context.mounted) {
         Navigator.pushAndRemoveUntil(
           context,

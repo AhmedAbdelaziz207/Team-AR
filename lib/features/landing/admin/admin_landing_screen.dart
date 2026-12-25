@@ -1,7 +1,9 @@
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/admin_panal/admin_panel.dart';
 import 'package:team_ar/features/chat/logic/chat_cubit.dart';
 import 'package:team_ar/features/chat/ui/all_chats_screen.dart';
@@ -35,6 +37,7 @@ class _AdminLandingScreenState extends State<AdminLandingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.locale;
     return Scaffold(
       body: IndexedStack(
         index: selectedIndex,
@@ -45,7 +48,7 @@ class _AdminLandingScreenState extends State<AdminLandingScreen> {
           color: AppColors.white,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.06),
+              color: Colors.black.withValues(alpha: 0.06),
               blurRadius: 15,
               offset: const Offset(0, -4),
             ),
@@ -57,11 +60,11 @@ class _AdminLandingScreenState extends State<AdminLandingScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildNavItem(0, Icons.home_outlined, Icons.home, "الرئيسية"),
-                _buildNavItem(1, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, "الرسائل"),
-                _buildNavItem(2, Icons.people_outline_rounded, Icons.people_rounded, "الأعضاء"),
-                _buildNavItem(3, Icons.fitness_center_outlined, Icons.fitness_center, "التمارين"),
-                _buildNavItem(4, Icons.manage_accounts_outlined, Icons.manage_accounts, "الإدارة"),
+                _buildNavItem(0, Icons.home_outlined, Icons.home, safeTr('nav.home', fallback: 'الرئيسية', context: context)),
+                _buildNavItem(1, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, safeTr('nav.messages', fallback: 'الرسائل', context: context)),
+                _buildNavItem(2, Icons.people_outline_rounded, Icons.people_rounded, safeTr('nav.members', fallback: 'الأعضاء', context: context)),
+                _buildNavItem(3, Icons.fitness_center_outlined, Icons.fitness_center, safeTr('nav.workouts', fallback: 'التمارين', context: context)),
+                _buildNavItem(4, Icons.manage_accounts_outlined, Icons.manage_accounts, safeTr('nav.admin', fallback: 'الإدارة', context: context)),
               ],
             ),
           ),
@@ -88,7 +91,7 @@ class _AdminLandingScreenState extends State<AdminLandingScreen> {
         ),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.primaryColor.withOpacity(0.12)
+              ? AppColors.primaryColor.withValues(alpha: 0.12)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(20.r),
         ),

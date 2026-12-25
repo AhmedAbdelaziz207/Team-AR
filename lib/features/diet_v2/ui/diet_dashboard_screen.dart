@@ -4,12 +4,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import '../logic/diet_dashboard_cubit.dart';
 import '../models/diet_plan_model.dart';
 import '../models/meal_ingredient_model.dart';
 import '../models/meal_model.dart';
-import '../repos/diet_repository_v2.dart';
+import '../../workout_v2/widgets/workout_day_switcher_bar.dart';
 
 class DietDashboardScreen extends StatelessWidget {
   final String? userId;
@@ -20,11 +21,11 @@ class DietDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) {
-        final cubit = DietDashboardCubit(getIt<DietRepositoryV2>());
+        final cubit = getIt<DietDashboardCubit>();
         _initTrainee(cubit);
         return cubit;
       },
-      child: const _DietDashboardContent(),
+      child: _DietDashboardContent(userId: userId),
     );
   }
 
@@ -36,7 +37,9 @@ class DietDashboardScreen extends StatelessWidget {
 }
 
 class _DietDashboardContent extends StatefulWidget {
-  const _DietDashboardContent();
+  const _DietDashboardContent({this.userId});
+
+  final String? userId;
 
   @override
   State<_DietDashboardContent> createState() => _DietDashboardContentState();
@@ -46,7 +49,13 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final List<String> _mealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
-  final List<String> _mealLabels = ['الفطار', 'الغداء', 'العشاء', 'سناك'];
+
+  List<String> _mealLabels(BuildContext context) => [
+        safeTr('foodScanner.slotBreakfast', fallback: 'الفطار', context: context),
+        safeTr('foodScanner.slotLunch', fallback: 'الغداء', context: context),
+        safeTr('foodScanner.slotDinner', fallback: 'العشاء', context: context),
+        safeTr('foodScanner.slotSnack', fallback: 'سناك', context: context),
+      ];
 
   @override
   void initState() {
@@ -69,7 +78,11 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
         elevation: 0,
         leading: const AppBarBackButton(color: Colors.white),
         title: Text(
-          'خطة التغذية والماكروز اليومية',
+          safeTr(
+            'diet.dashboardTitle',
+            fallback: 'خطة التغذية والماكروز اليومية',
+            context: context,
+          ),
           style: TextStyle(
             fontFamily: 'Cairo',
             fontSize: 16.sp,
@@ -94,11 +107,71 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Icon(Icons.cloud_off_rounded,
+                        color: Colors.red[400], size: 48.sp),
+                    SizedBox(height: 12.h),
+                    Text(
+                      state.errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF102E50),
+                      ),
+                    ),
+                    SizedBox(height: 16.h),
+                    ElevatedButton.icon(
+                      onPressed: () async {
+                        final effectiveId = widget.userId ??
+                            await SharedPreferencesHelper.getString(
+                              AppConstants.userId,
+                            );
+                        if (!context.mounted) return;
+                        await context
+                            .read<DietDashboardCubit>()
+                            .loadDietDashboard(effectiveId ?? 'test_trainee');
+                      },
+                      icon: const Icon(Icons.refresh_rounded,
+                          color: Colors.white),
+                      label: Text(
+                        safeTr('common.retry', fallback: 'إعادة المحاولة', context: context),
+                        style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF102E50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final plan = state.dietPlan;
+          if (plan == null) {
+            return Center(
+              child: Padding(
+                padding: EdgeInsets.all(24.w),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Icon(Icons.restaurant_menu_rounded,
                         color: Colors.grey[400], size: 48.sp),
                     SizedBox(height: 12.h),
                     Text(
-                      'لا توجد خطة غذائية نشطة اليوم',
+                      safeTr(
+                        'diet.noActiveDietTitle',
+                        fallback: 'لا توجد خطة غذائية نشطة اليوم',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 16.sp,
@@ -108,7 +181,11 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
                     ),
                     SizedBox(height: 6.h),
                     Text(
-                      'سيقوم المدرب بتعيين الماكروز والوجبات الخاصة بك قريباً',
+                      safeTr(
+                        'diet.noActiveDietSub',
+                        fallback: 'سيقوم المدرب بتعيين الماكروز والوجبات الخاصة بك قريباً',
+                        context: context,
+                      ),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Cairo',
@@ -122,16 +199,24 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
             );
           }
 
-          final plan = state.dietPlan;
-          if (plan == null) {
-            return const Center(child: Text('لا توجد بيانات'));
-          }
-
           return SingleChildScrollView(
             padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (state.isFromCache)
+                  WorkoutOfflineCacheBanner(
+                    onRetry: () async {
+                      final effectiveId = widget.userId ??
+                          await SharedPreferencesHelper.getString(
+                            AppConstants.userId,
+                          );
+                      if (!context.mounted) return;
+                      await context
+                          .read<DietDashboardCubit>()
+                          .loadDietDashboard(effectiveId ?? 'test_trainee');
+                    },
+                  ),
                 // 1. Daily Macros Dashboard Card
                 _DailyMacrosDashboardCard(state: state, plan: plan),
 
@@ -153,8 +238,8 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12.r),
-                    border: Border.all(
-                        color: Colors.grey.withValues(alpha: 0.15)),
+                    border:
+                        Border.all(color: Colors.grey.withValues(alpha: 0.15)),
                   ),
                   child: TabBar(
                     controller: _tabController,
@@ -171,7 +256,7 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
                       fontFamily: 'Cairo',
                       fontSize: 12.sp,
                     ),
-                    tabs: _mealLabels.map((l) => Tab(text: l)).toList(),
+                    tabs: _mealLabels(context).map((l) => Tab(text: l)).toList(),
                   ),
                 ),
 
@@ -199,7 +284,11 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
                       if (meal.id.isEmpty) {
                         return Center(
                           child: Text(
-                            'لم يتم تحديد وجبة لهذا القسم',
+                            safeTr(
+                              'diet.noMealForSection',
+                              fallback: 'لم يتم تحديد وجبة لهذا القسم',
+                              context: context,
+                            ),
                             style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 13.sp,
@@ -280,7 +369,13 @@ class _DailyMacrosDashboardCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'المتبقي لليوم: ${state.remainingCalories.toInt()} kcal',
+                    safeTr(
+                      'diet.remainingToday',
+                      args: [state.remainingCalories.toInt().toString()],
+                      fallback:
+                          'المتبقي لليوم: ${state.remainingCalories.toInt()} سعرة',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 12.sp,
@@ -309,7 +404,7 @@ class _DailyMacrosDashboardCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      'سعرة حرارية',
+                      safeTr('common.kcalUnit', fallback: 'سعرة حرارية', context: context),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 10.sp,
@@ -343,7 +438,7 @@ class _DailyMacrosDashboardCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _macroItem(
-                  label: 'البروتين',
+                  label: safeTr('diet.proteinLabel', fallback: 'البروتين', context: context),
                   consumed: state.consumedProtein,
                   target: plan.targetProtein,
                   unit: 'g',
@@ -353,7 +448,7 @@ class _DailyMacrosDashboardCard extends StatelessWidget {
               SizedBox(width: 8.w),
               Expanded(
                 child: _macroItem(
-                  label: 'الكارب',
+                  label: safeTr('diet.carbsLabel', fallback: 'الكارب', context: context),
                   consumed: state.consumedCarbs,
                   target: plan.targetCarbs,
                   unit: 'g',
@@ -363,7 +458,7 @@ class _DailyMacrosDashboardCard extends StatelessWidget {
               SizedBox(width: 8.w),
               Expanded(
                 child: _macroItem(
-                  label: 'الدهون',
+                  label: safeTr('diet.fatsLabel', fallback: 'الدهون', context: context),
                   consumed: state.consumedFats,
                   target: plan.targetFats,
                   unit: 'g',
@@ -492,13 +587,19 @@ class _WaterIntakeCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'استهلاك الماء اليومي',
-                      style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 13.sp,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF102E50),
+                    Expanded(
+                      child: Text(
+                        safeTr(
+                          'diet.dailyWaterTitle',
+                          fallback: 'استهلاك الماء اليومي',
+                          context: context,
+                        ),
+                        style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 13.sp,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF102E50),
+                        ),
                       ),
                     ),
                     Text(
@@ -588,7 +689,7 @@ class _MealDetailsCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${meal.totalCalories.toInt()} سعرة حرارية',
+                    '${meal.totalCalories.toInt()} ${safeTr('common.kcalUnit', fallback: 'سعرة حرارية', context: context)}',
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 16.sp,
@@ -597,7 +698,17 @@ class _MealDetailsCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'بروتين: ${meal.totalProtein.toInt()}g • كارب: ${meal.totalCarbs.toInt()}g • دهون: ${meal.totalFats.toInt()}g',
+                    safeTr(
+                      'diet.mealMacrosSummary',
+                      args: [
+                        meal.totalProtein.toInt().toString(),
+                        meal.totalCarbs.toInt().toString(),
+                        meal.totalFats.toInt().toString(),
+                      ],
+                      fallback:
+                          'بروتين: ${meal.totalProtein.toInt()}g • كارب: ${meal.totalCarbs.toInt()}g • دهون: ${meal.totalFats.toInt()}g',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 11.sp,
@@ -616,7 +727,9 @@ class _MealDetailsCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20.r),
                 ),
                 child: Text(
-                  meal.isConsumed ? 'تم التناول ✅' : 'قيد الانتظار',
+                  meal.isConsumed
+                      ? safeTr('diet.statusConsumed', fallback: 'تم التناول ✅', context: context)
+                      : safeTr('diet.statusPending', fallback: 'قيد الانتظار', context: context),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 11.sp,
@@ -637,7 +750,11 @@ class _MealDetailsCard extends StatelessWidget {
             child: meal.ingredients.isEmpty
                 ? Center(
                     child: Text(
-                      'لا توجد مكونات مسجلة لهذه الوجبة',
+                      safeTr(
+                        'diet.noIngredientsLogged',
+                        fallback: 'لا توجد مكونات مسجلة لهذه الوجبة',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12.sp,
@@ -669,7 +786,9 @@ class _MealDetailsCard extends StatelessWidget {
                 color: Colors.white,
               ),
               label: Text(
-                meal.isConsumed ? 'إلغاء تسجيل الوجبة' : 'سجل الوجبة (تم الأكل) 💪',
+                meal.isConsumed
+                    ? safeTr('diet.unlogMealBtn', fallback: 'إلغاء تسجيل الوجبة', context: context)
+                    : safeTr('diet.logMealBtn', fallback: 'سجل الوجبة (تم الأكل) 💪', context: context),
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 14.sp,

@@ -8,7 +8,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
 import 'package:team_ar/core/network/api_endpoints.dart';
+import 'package:team_ar/core/network/dio_factory.dart';
+import 'package:team_ar/core/network/session_auto_refresh_service.dart';
 import 'package:team_ar/features/admin_panal/widget/change_language_section.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
+import 'package:team_ar/features/chat/services/chat_presence_service.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/features/auth/login/model/user_role.dart';
 import 'package:team_ar/features/home/user/logic/user_cubit.dart';
@@ -119,6 +123,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.locale;
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -473,7 +478,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     onTap: () async {
                       BackgroundTaskService.cancel();
+                      await ChatPresenceService.instance.goOfflineAndDisconnect();
                       await FirebaseNotificationsServices.unSubscribeOnLogout();
+                      await SessionAutoRefreshService.clearCredentials();
+                      DioFactory.clearTokenHeader();
+                      await AiFeatureFlagsService.instance.resetOnLogout();
                       await SharedPreferencesHelper.removeAll();
                       if (context.mounted) {
                         Navigator.pushNamedAndRemoveUntil(
@@ -640,6 +649,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
 
+      await ChatPresenceService.instance.goOfflineAndDisconnect();
+      await SessionAutoRefreshService.clearCredentials();
+      DioFactory.clearTokenHeader();
+      await AiFeatureFlagsService.instance.resetOnLogout();
       await SharedPreferencesHelper.removeAll();
 
       if (!mounted) return;

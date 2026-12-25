@@ -89,7 +89,18 @@ class TraineeModel {
     if (rawId != null) {
       normalized['id'] = rawId.toString();
     }
+    _sanitizeDateField(normalized, 'startPackage');
+    _sanitizeDateField(normalized, 'endPackage');
     return _$TraineeModelFromJson(normalized);
+  }
+
+  static void _sanitizeDateField(Map<String, dynamic> map, String key) {
+    final raw = map[key];
+    if (raw == null) return;
+    final str = raw.toString().trim();
+    if (str.isEmpty || DateTime.tryParse(str) == null) {
+      map[key] = null;
+    }
   }
 
   Map<String, dynamic> toJson() => _$TraineeModelToJson(this);

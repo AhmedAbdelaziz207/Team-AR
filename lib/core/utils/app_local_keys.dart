@@ -305,7 +305,7 @@ class AppLocalKeys {
   static const searchNotifications = "searchNotifications";
   static const system = "system";
   static const subscription = "subscription";
-  static const workout = "workout";
+  static const workout = "workout.workoutChipLabel";
   static const offers = "offers";
   static const errorLoadingNotifications = "errorLoadingNotifications";
   static const retry = "retry";

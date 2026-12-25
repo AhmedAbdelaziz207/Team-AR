@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/utils/datetime_helper.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/home/admin/data/trainee_model.dart';
 import 'package:team_ar/features/home/admin/widget/trainee_button.dart';
 import '../../../../core/routing/routes.dart';
@@ -13,7 +14,9 @@ class NewTraineeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = trainee.userName?.isNotEmpty == true ? trainee.userName! : "عضو جديد";
+    final name = trainee.userName?.isNotEmpty == true
+        ? trainee.userName!
+        : safeTr('homeUser.newMember', fallback: 'عضو جديد', context: context);
     final initials = name.trim().split(' ').map((e) => e.isNotEmpty ? e[0].toUpperCase() : '').take(2).join();
 
     return Container(
@@ -21,10 +24,11 @@ class NewTraineeCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16.r),
-        border: Border.all(color: AppColors.primaryColor.withOpacity(0.12), width: 1),
+        border: Border.all(
+            color: AppColors.primaryColor.withValues(alpha: 0.12), width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -94,7 +98,9 @@ class NewTraineeCard extends StatelessWidget {
                               Icon(Icons.phone_iphone_rounded, size: 14.sp, color: AppColors.grey),
                               SizedBox(width: 4.w),
                               Text(
-                                trainee.phone ?? "بدون رقم",
+                                trainee.phone ??
+                                    safeTr('homeUser.noPhone',
+                                        fallback: 'بدون رقم', context: context),
                                 style: TextStyle(
                                   fontSize: 13.sp,
                                   color: AppColors.grey,
@@ -106,7 +112,9 @@ class NewTraineeCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Icon(Icons.arrow_forward_ios_rounded, size: 16.sp, color: AppColors.grey.withOpacity(0.5)),
+                    Icon(Icons.arrow_forward_ios_rounded,
+                        size: 16.sp,
+                        color: AppColors.grey.withValues(alpha: 0.5)),
                   ],
                 ),
                 SizedBox(height: 12.h),

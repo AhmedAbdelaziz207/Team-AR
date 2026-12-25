@@ -5,6 +5,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/network/api_endpoints.dart';
 import 'package:team_ar/core/network/dio_factory.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
+import 'package:team_ar/core/utils/smart_search_helper.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/core/widgets/app_confirm_dialog.dart';
 import 'package:team_ar/core/widgets/custom_text_form_field.dart';
@@ -31,15 +33,26 @@ class TraineesScreen extends StatefulWidget {
 class _TraineesScreenState extends State<TraineesScreen> {
   late List<TraineeModel> _allTrainees;
   List<TraineeModel> filteredTrainees = [];
-  TextEditingController searchController = TextEditingController();
+  final TextEditingController searchController = TextEditingController();
+  final Set<String> _deletedIds = {};
   Set<String> _activeUserIds = {};
+  bool _isLoadingAll = false;
 
   @override
   void initState() {
     super.initState();
     _allTrainees = List<TraineeModel>.from(widget.trainees);
-    filteredTrainees = _allTrainees;
+    filteredTrainees = List<TraineeModel>.from(_allTrainees);
     _loadActiveTrainees();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _hydrateFullTraineesList();
+    });
+  }
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadActiveTrainees() async {
@@ -54,31 +67,91 @@ class _TraineesScreenState extends State<TraineesScreen> {
     } catch (_) {}
   }
 
+  List<TraineeModel> _applySearch(List<TraineeModel> source, String query) {
+    if (SmartSearchHelper.normalize(query).isEmpty) {
+      return List<TraineeModel>.from(source);
+    }
+    return source.where((trainee) {
+      return SmartSearchHelper.matchesAnyField(query, [
+        trainee.userName,
+        trainee.name,
+        trainee.phone,
+        trainee.phoneNumber,
+        trainee.email,
+      ]);
+    }).toList();
+  }
+
   void _filterTrainees(String query) {
     setState(() {
-      filteredTrainees = _allTrainees
-          .where((trainee) =>
-              (trainee.userName ?? "").toLowerCase().contains(query.toLowerCase()))
-          .toList();
+      filteredTrainees = _applySearch(_allTrainees, query);
     });
   }
 
-  Future<void> _refreshTrainees() async {
+  Future<void> _hydrateFullTraineesList() async {
+    final repo = getIt<TraineesRepository>();
+    if (_allTrainees.isEmpty && mounted) {
+      setState(() => _isLoadingAll = true);
+      final cached = await repo.getCachedAllTrainees();
+      final validCached = cached
+          .where((user) =>
+              (user.role?.toLowerCase() != 'admin' ||
+                  user.endPackage != null) &&
+              !_deletedIds.contains(user.id))
+          .toList();
+      if (mounted && validCached.isNotEmpty) {
+        setState(() {
+          _allTrainees = validCached;
+          filteredTrainees = _applySearch(_allTrainees, searchController.text);
+          _isLoadingAll = false;
+        });
+      }
+    }
+
+    await _refreshTrainees(showErrorOnFailure: _allTrainees.isEmpty);
+    if (mounted && _isLoadingAll) {
+      setState(() => _isLoadingAll = false);
+    }
+  }
+
+  Future<void> _refreshTrainees({bool showErrorOnFailure = true}) async {
     try {
-      final response = await getIt<TraineesRepository>().getAllTrainees();
+      final repo = getIt<TraineesRepository>();
+      final response = await repo.getAllTrainees();
       response.whenOrNull(
         success: (trainees) {
           final normalUsers = trainees
               .where((user) =>
-                  user.role?.toLowerCase() != 'admin' ||
-                  user.endPackage != null)
+                  (user.role?.toLowerCase() != 'admin' ||
+                      user.endPackage != null) &&
+                  !_deletedIds.contains(user.id))
               .toList();
           if (mounted) {
             setState(() {
               _allTrainees = normalUsers;
-              _filterTrainees(searchController.text);
+              filteredTrainees =
+                  _applySearch(_allTrainees, searchController.text);
+              _isLoadingAll = false;
             });
             _loadActiveTrainees();
+          }
+        },
+        failure: (error) {
+          if (mounted && showErrorOnFailure) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  error.getErrorsMessage() ??
+                      safeTr(
+                        'trainees.refreshFailed',
+                        fallback:
+                            'تعذر تحديث قائمة المتدربين، يرجى المحاولة مرة أخرى',
+                        context: context,
+                      ),
+                ),
+                backgroundColor: Colors.red,
+              ),
+            );
           }
         },
       );
@@ -89,11 +162,12 @@ class _TraineesScreenState extends State<TraineesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.locale;
     return Scaffold(
       backgroundColor: const Color(0xffF8F9FD),
       appBar: AppBar(
         elevation: 1,
-        shadowColor: Colors.black.withOpacity(0.08),
+        shadowColor: Colors.black.withValues(alpha: 0.08),
         backgroundColor: Colors.white,
         leading: const AppBarBackButton(),
         centerTitle: false,
@@ -109,9 +183,15 @@ class _TraineesScreenState extends State<TraineesScreen> {
       body: RefreshIndicator(
         onRefresh: _refreshTrainees,
         child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
           onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
           child: Column(
             children: [
+              if (_isLoadingAll)
+                const LinearProgressIndicator(
+                  minHeight: 2.5,
+                  color: AppColors.newSecondaryColor,
+                ),
               SizedBox(height: 12.h),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -119,7 +199,7 @@ class _TraineesScreenState extends State<TraineesScreen> {
                   decoration: BoxDecoration(
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
+                        color: Colors.black.withValues(alpha: 0.04),
                         blurRadius: 8,
                         offset: const Offset(0, 3),
                       ),
@@ -128,7 +208,17 @@ class _TraineesScreenState extends State<TraineesScreen> {
                   child: CustomTextFormField(
                     controller: searchController,
                     hintText: AppLocalKeys.searchByName.tr(),
-                    suffixIcon: Icons.search_rounded,
+                    prefixIcon: Icons.search_rounded,
+                    suffixIcon: searchController.text.isNotEmpty
+                        ? Icons.close_rounded
+                        : null,
+                    onSuffixTap: searchController.text.isNotEmpty
+                        ? () {
+                            searchController.clear();
+                            _filterTrainees('');
+                          }
+                        : null,
+                    isAdmin: true,
                     iconColor: AppColors.newSecondaryColor,
                     onChanged: _filterTrainees,
                   ),
@@ -156,7 +246,7 @@ class _TraineesScreenState extends State<TraineesScreen> {
                                   padding: EdgeInsets.all(20.r),
                                   decoration: BoxDecoration(
                                     color: AppColors.newSecondaryColor
-                                        .withOpacity(0.06),
+                                        .withValues(alpha: 0.06),
                                     shape: BoxShape.circle,
                                   ),
                                   child: Icon(
@@ -167,11 +257,16 @@ class _TraineesScreenState extends State<TraineesScreen> {
                                 ),
                                 SizedBox(height: 16.h),
                                 Text(
-                                  searchController.text.isNotEmpty
-                                      ? "لا توجد نتائج بحث مطابقة"
+                                  searchController.text.trim().isNotEmpty
+                                      ? safeTr(
+                                          'chat.noSearchMatches',
+                                          fallback: 'لا توجد نتائج بحث مطابقة',
+                                          context: context,
+                                        )
                                       : AppLocalKeys.noResultsFounds.tr(),
                                   style: TextStyle(
-                                    color: AppColors.black.withOpacity(0.7),
+                                    color:
+                                        AppColors.black.withValues(alpha: 0.7),
                                     fontWeight: FontWeight.bold,
                                     fontSize: 16.sp,
                                   ),
@@ -191,7 +286,8 @@ class _TraineesScreenState extends State<TraineesScreen> {
                         itemBuilder: (context, index) {
                           final trainee = filteredTrainees[index];
                           return Dismissible(
-                            key: ValueKey("trainee_${trainee.id ?? trainee.userName ?? index}"),
+                            key: ValueKey(
+                                "trainee_${trainee.id ?? trainee.userName ?? index}"),
                             direction: DismissDirection.horizontal,
                             confirmDismiss: (direction) async {
                               final confirmed = await showAppConfirmDialog(
@@ -206,26 +302,37 @@ class _TraineesScreenState extends State<TraineesScreen> {
                             },
                             onDismissed: (direction) {
                               final traineeToDelete = trainee;
+                              if (traineeToDelete.id != null) {
+                                _deletedIds.add(traineeToDelete.id!);
+                              }
                               setState(() {
-                                _allTrainees.removeWhere((t) => t.id == traineeToDelete.id);
-                                filteredTrainees.removeWhere((t) => t.id == traineeToDelete.id);
+                                _allTrainees.removeWhere(
+                                    (t) => t.id == traineeToDelete.id);
+                                filteredTrainees.removeWhere(
+                                    (t) => t.id == traineeToDelete.id);
                               });
                               _deleteTraineeDirectly(traineeToDelete);
                             },
-                            background: _buildDismissBackground(AlignmentDirectional.centerStart),
-                            secondaryBackground: _buildDismissBackground(AlignmentDirectional.centerEnd),
+                            background: _buildDismissBackground(
+                                AlignmentDirectional.centerStart),
+                            secondaryBackground: _buildDismissBackground(
+                                AlignmentDirectional.centerEnd),
                             child: SubscribedUserCard(
                               trainer: trainee,
                               isInactive: trainee.id != null &&
                                   !_activeUserIds.contains(trainee.id),
                               onDeletedFromDetails: (id) {
                                 if (id != null) {
+                                  _deletedIds.add(id);
                                   setState(() {
                                     _allTrainees.removeWhere((t) => t.id == id);
-                                    filteredTrainees.removeWhere((t) => t.id == id);
+                                    filteredTrainees
+                                        .removeWhere((t) => t.id == id);
                                   });
                                   try {
-                                    context.read<TraineeCubit>().getAllTrainees();
+                                    context
+                                        .read<TraineeCubit>()
+                                        .getAllTrainees();
                                   } catch (_) {}
                                 }
                               },

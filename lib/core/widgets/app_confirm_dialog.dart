@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 
 /// ديالوج تأكيد عصري وفاخر موحد للاستخدام في كافة عمليات الحذف والتأكيد في التطبيق
 class AppConfirmDialog extends StatelessWidget {
@@ -7,8 +8,8 @@ class AppConfirmDialog extends StatelessWidget {
     super.key,
     required this.title,
     required this.message,
-    this.confirmText = "حذف",
-    this.cancelText = "إلغاء",
+    this.confirmText,
+    this.cancelText,
     this.confirmColor = const Color(0xFFDC2626),
     this.icon = Icons.delete_forever_rounded,
     this.isDangerous = true,
@@ -16,8 +17,8 @@ class AppConfirmDialog extends StatelessWidget {
 
   final String title;
   final String message;
-  final String confirmText;
-  final String cancelText;
+  final String? confirmText;
+  final String? cancelText;
   final Color confirmColor;
   final IconData icon;
   final bool isDangerous;
@@ -124,7 +125,9 @@ class AppConfirmDialog extends StatelessWidget {
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          cancelText,
+                          cancelText ??
+                              safeTr('common.cancel',
+                                  fallback: 'إلغاء', context: context),
                           style: TextStyle(
                             fontSize: 15.5.sp,
                             fontWeight: FontWeight.w700,
@@ -144,7 +147,7 @@ class AppConfirmDialog extends StatelessWidget {
                     color: confirmColor,
                     borderRadius: BorderRadius.circular(14.r),
                     elevation: 3,
-                    shadowColor: confirmColor.withOpacity(0.4),
+                    shadowColor: confirmColor.withValues(alpha: 0.4),
                     child: InkWell(
                       onTap: () => Navigator.of(context).pop(true),
                       borderRadius: BorderRadius.circular(14.r),
@@ -163,7 +166,9 @@ class AppConfirmDialog extends StatelessWidget {
                               SizedBox(width: 6.w),
                             ],
                             Text(
-                              confirmText,
+                              confirmText ??
+                                  safeTr('common.delete',
+                                      fallback: 'حذف', context: context),
                               style: TextStyle(
                                 fontSize: 15.5.sp,
                                 fontWeight: FontWeight.bold,
@@ -191,8 +196,8 @@ Future<bool?> showAppConfirmDialog({
   required BuildContext context,
   required String title,
   required String message,
-  String confirmText = "حذف",
-  String cancelText = "إلغاء",
+  String? confirmText,
+  String? cancelText,
   Color confirmColor = const Color(0xFFDC2626),
   IconData icon = Icons.delete_forever_rounded,
   bool isDangerous = true,

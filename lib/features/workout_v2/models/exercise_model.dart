@@ -27,17 +27,17 @@ class ExerciseModel {
 
   factory ExerciseModel.fromJson(Map<String, dynamic> json) {
     return ExerciseModel(
-      id: json['id'] as String,
-      workoutId: json['workout_id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      videoGuideUrl: json['video_guide_url'] as String?,
-      technicalTip: json['technical_tip'] as String?,
-      targetSets: json['target_sets'] as int? ?? 3,
-      targetRepsRange: json['target_reps_range'] as String? ?? '8-10',
-      restSeconds: json['rest_seconds'] as int? ?? 120,
-      rir: json['rir'] as int? ?? 2,
-      tempo: json['tempo'] as String? ?? '3-2-2',
-      orderIndex: json['order_index'] as int? ?? 0,
+      id: json['id']?.toString() ?? '',
+      workoutId: json['workout_id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      videoGuideUrl: json['video_guide_url']?.toString(),
+      technicalTip: json['technical_tip']?.toString(),
+      targetSets: (json['target_sets'] as num?)?.toInt() ?? 3,
+      targetRepsRange: json['target_reps_range']?.toString() ?? '8-10',
+      restSeconds: (json['rest_seconds'] as num?)?.toInt() ?? 120,
+      rir: (json['rir'] as num?)?.toInt() ?? 2,
+      tempo: json['tempo']?.toString() ?? '3-2-2',
+      orderIndex: (json['order_index'] as num?)?.toInt() ?? 0,
     );
   }
 

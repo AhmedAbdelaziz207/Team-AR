@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -18,10 +19,15 @@ import 'package:team_ar/features/notification/services/local_notification_servic
 import 'package:team_ar/features/notification/services/notification_storage.dart';
 import 'package:team_ar/features/notification/services/subscription_monitor_service.dart';
 
+import 'core/network/dio_factory.dart';
+import 'core/network/jwt_helper.dart';
+import 'core/network/session_auto_refresh_service.dart';
 import 'core/common/notification_model.dart';
 import 'core/common/notification_type_enum.dart';
 import 'core/services/shorebird_update_service.dart';
 import 'core/services/background_task_service.dart';
+import 'features/ai_assistant/services/ai_deep_link_service.dart';
+import 'features/ai_assistant/services/ai_feature_flags_service.dart';
 import 'features/coach_v2/services/workout_template_service.dart';
 import 'firebase_options.dart';
 
@@ -121,6 +127,17 @@ void main() async {
     // ☁️ فحص وترحيل أي قوالب تمارين محلية قديمة للمدرب إلى Supabase تلقائياً لضمان عدم ضياعها
     WorkoutTemplateService.migrateLocalTemplatesToCloud();
     await setupServiceLocator();
+    // Pre-baked AI Assistant: load fail-closed cached flags only (zero startup blocking).
+    final bootUserId =
+        await SharedPreferencesHelper.getString(AppConstants.userId);
+    await AiFeatureFlagsService.instance
+        .initializeFromCache(userId: bootUserId);
+    AiDeepLinkService.instance.startListening();
+    if (bootUserId != null && bootUserId.isNotEmpty) {
+      unawaited(
+        AiFeatureFlagsService.instance.refreshIfNeeded(userId: bootUserId),
+      );
+    }
 
     final launchDetails =
         await flutterLocalNotificationsPlugin.getNotificationAppLaunchDetails();
@@ -133,18 +150,41 @@ void main() async {
       }
     }
 
-    final token = await SharedPreferencesHelper.getString(AppConstants.token);
+    String? token = await SharedPreferencesHelper.getString(AppConstants.token);
+    final isTokenExpired =
+        token != null && token.isNotEmpty && JwtHelper.isTokenExpired(token);
+
+    if (isTokenExpired) {
+      final refresh = await SessionAutoRefreshService.refreshSession().timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => (
+          token: null,
+          invalidCredentials: false,
+          networkError: true,
+        ),
+      );
+      if (refresh.token != null && refresh.token!.isNotEmpty) {
+        token = refresh.token;
+      } else if (refresh.invalidCredentials) {
+        await SharedPreferencesHelper.removeAll();
+        DioFactory.clearTokenHeader();
+        token = null;
+      }
+      // On transient networkError, retain existing token/session so subscribed
+      // users can continue browsing cached workouts and diet plans offline.
+    }
+
+    final validToken = token;
     final userRole =
         await SharedPreferencesHelper.getString(AppConstants.userRole);
     final isDataCompleted =
         await SharedPreferencesHelper.getBool(AppConstants.dataCompleted);
 
-    final isRealAdmin =
-        await SharedPreferencesHelper.getBool('is_real_admin');
+    final isRealAdmin = await SharedPreferencesHelper.getBool('is_real_admin');
 
     String initialRoute;
-    if (token != null &&
-        token.isNotEmpty &&
+    if (validToken != null &&
+        validToken.isNotEmpty &&
         userRole != null &&
         userRole.isNotEmpty) {
       final role = userRole.toLowerCase().trim();
@@ -187,11 +227,21 @@ void main() async {
       }
     }
 
+    final savedLanguage =
+        await SharedPreferencesHelper.getString(AppConstants.language);
+    final Locale initialLocale =
+        savedLanguage == AppConstants.languageEnglishCode
+            ? const Locale(AppConstants.languageEnglishCode)
+            : const Locale(AppConstants.languageArabicCode);
+
     runApp(
       EasyLocalization(
         supportedLocales: const [Locale('en'), Locale('ar')],
         path: AppAssets.translationsPath,
-        fallbackLocale: const Locale('en'),
+        fallbackLocale: const Locale('ar'),
+        startLocale: initialLocale,
+        useOnlyLangCode: true,
+        useFallbackTranslations: true,
         child: App(initialRoute: initialRoute),
       ),
     );

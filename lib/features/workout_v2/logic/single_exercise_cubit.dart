@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import '../models/exercise_log_model.dart';
 import '../models/exercise_model.dart';
 import '../models/exercise_set_log_model.dart';
@@ -89,8 +90,16 @@ class SingleExerciseCubit extends Cubit<SingleExerciseState> {
         sets: initialSets,
       ));
     } catch (e) {
-      emit(state.copyWith(
-          isLoading: false, errorMessage: 'تعذر جلب الأداء السابق: $e'));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: safeTr(
+            'workout.fetchPrevPerfFailed',
+            args: [e.toString()],
+            fallback: 'تعذر جلب الأداء السابق: $e',
+          ),
+        ),
+      );
     }
   }
 
@@ -174,13 +183,28 @@ class SingleExerciseCubit extends Cubit<SingleExerciseState> {
         emit(state.copyWith(isSaving: false, isSaved: true));
         return true;
       } else {
-        emit(state.copyWith(
-            isSaving: false, errorMessage: 'فشل حفظ تمرين اليوم'));
+        emit(
+          state.copyWith(
+            isSaving: false,
+            errorMessage: safeTr(
+              'workout.saveTodayFailed',
+              fallback: 'فشل حفظ تمرين اليوم',
+            ),
+          ),
+        );
         return false;
       }
     } catch (e) {
       emit(
-          state.copyWith(isSaving: false, errorMessage: 'خطأ أثناء الحفظ: $e'));
+        state.copyWith(
+          isSaving: false,
+          errorMessage: safeTr(
+            'workout.saveErrorDetail',
+            args: [e.toString()],
+            fallback: 'خطأ أثناء الحفظ: $e',
+          ),
+        ),
+      );
       return false;
     }
   }

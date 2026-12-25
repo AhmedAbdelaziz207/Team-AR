@@ -60,6 +60,7 @@ class UsersManagementScreen extends StatelessWidget {
                     Navigator.pushNamed(
                       context,
                       Routes.plans,
+                      arguments: const {'isAdminFlow': true},
                     );
                   },
                 ),

@@ -33,24 +33,13 @@ class RegisterBlocListener extends StatelessWidget {
             );
           }
         }, success: (registerResponse) async {
-          final role = await SharedPreferencesHelper.getString(
-              AppConstants.userRole);
-          final isRealAdmin =
-              await SharedPreferencesHelper.getBool('is_real_admin');
-          final isAdmin = isRealAdmin ||
-              role?.toLowerCase() == "admin" ||
-              role?.toLowerCase() == "adimn" ||
-              role?.toLowerCase() == "administrator" ||
-              (context.mounted &&
-                  context.read<ConfirmSubscriptionCubit>().isAdmin);
-
           if (!context.mounted) return;
+          final cubit = context.read<ConfirmSubscriptionCubit>();
 
           // -------------------------------------------------------------
-          // CASE 1: ADMIN CREATED A TRAINEE ACCOUNT
+          // CASE 1: STRICTLY VERIFIED ADMIN-INITIATED ACCOUNT CREATION
           // -------------------------------------------------------------
-          if (isAdmin) {
-            final cubit = context.read<ConfirmSubscriptionCubit>();
+          if (cubit.isAdmin) {
             final successModel = RegisterSuccessModel(
               userName: cubit.nameController.text.trim(),
               email: cubit.emailController.text.trim(),
@@ -68,63 +57,42 @@ class RegisterBlocListener extends StatelessWidget {
           }
 
           // -------------------------------------------------------------
-          // CASE 2: NORMAL TRAINEE SELF-REGISTRATION
+          // CASE 2: NON-ADMIN FALLBACK (Always require payment first)
           // -------------------------------------------------------------
           DioFactory.setTokenIntoHeaderAfterLogin(registerResponse.token!);
           await SharedPreferencesHelper.setString(
             AppConstants.userId,
             registerResponse.id!,
           );
+          await SharedPreferencesHelper.setData(
+            AppConstants.userRole,
+            'Trainee',
+          );
 
           if (!context.mounted) return;
           showCustomDialog(
             context,
-            onConfirm: () async {
-              if (AppConstants.isReleasedValue) {
-                // Skip payment screen entirely if released/in-review
-                await SharedPreferencesHelper.setData(
-                    AppConstants.token, registerResponse.token);
-                await SharedPreferencesHelper.setData(
-                    AppConstants.userRole, "Trainee");
-                await SharedPreferencesHelper.setData(
-                    'has_completed_payment_${registerResponse.id}', true);
-                if (context.mounted) {
-                  Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    Routes.rootScreen,
-                    (route) => false,
-                  );
-                }
+            onConfirm: () {
+              final userId = registerResponse.id;
+              if (userId != null && userId.isNotEmpty) {
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PaymentScreen(userId: userId),
+                  ),
+                );
               } else {
-                // Save userRole as Trainee and userId only (Do NOT save token to disk yet)
-                await SharedPreferencesHelper.setData(
-                    AppConstants.userRole, "Trainee");
-                await SharedPreferencesHelper.setData(
-                    AppConstants.userId, registerResponse.id);
-
-                final userId = registerResponse.id;
-                if (context.mounted) {
-                  if (userId != null && userId.isNotEmpty) {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PaymentScreen(
-                          userId: userId,
-                        ),
-                      ),
-                    );
-                  } else {
-                    Navigator.pushNamed(context, Routes.rootScreen);
-                  }
-                }
+                Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  Routes.plans,
+                  (route) => false,
+                );
               }
             },
             iconColor: AppColors.green,
             icon: Icons.check,
             title: AppLocalKeys.success.tr(),
-            message: AppConstants.isReleasedValue
-                ? AppLocalKeys.accountCreatedSuccessfully.tr()
-                : AppLocalKeys.registerSuccessfully.tr(),
+            message: AppLocalKeys.registerSuccessfully.tr(),
           );
         });
       },

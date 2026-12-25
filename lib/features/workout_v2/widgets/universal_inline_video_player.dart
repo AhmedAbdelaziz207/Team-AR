@@ -1,11 +1,16 @@
 import 'dart:developer';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
+import 'ios_safe_youtube_webview.dart';
 
 /// نوع منصة الفيديو المكتشفة تلقائياً
 enum VideoPlatformType {
@@ -53,25 +58,38 @@ class VideoUrlHelper {
         lower.contains('fb.watch');
   }
 
-  /// استخراج معرّف فيديو يوتيوب بدقة
+  /// استخراج معرّف فيديو يوتيوب بدقة من جميع صيغ الروابط
   static String? extractYoutubeId(String url) {
     final clean = url.trim();
-    // 1. محاولة YoutubePlayer الرسمية
+    if (clean.isEmpty) return null;
+
+    final pathMatch =
+        RegExp(r'(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})(?:\?|&|\/|$)')
+            .firstMatch(clean);
+    if (pathMatch != null && pathMatch.groupCount >= 1) {
+      return pathMatch.group(1);
+    }
+
+    final queryMatch =
+        RegExp(r'[?&]v=([a-zA-Z0-9_-]{11})(?:&|$|#)').firstMatch(clean);
+    if (queryMatch != null && queryMatch.groupCount >= 1) {
+      return queryMatch.group(1);
+    }
+
+    final shortHostMatch =
+        RegExp(r'youtu\.be\/([a-zA-Z0-9_-]{11})(?:\?|&|\/|$)')
+            .firstMatch(clean);
+    if (shortHostMatch != null && shortHostMatch.groupCount >= 1) {
+      return shortHostMatch.group(1);
+    }
+
     final id = YoutubePlayer.convertUrlToId(clean);
     if (id != null && id.isNotEmpty) return id;
 
-    // 2. فحص نمط الشورتس youtube.com/shorts/{id}
-    final shortsMatch =
+    final fallbackShorts =
         RegExp(r'shorts\/([a-zA-Z0-9_-]{8,15})').firstMatch(clean);
-    if (shortsMatch != null && shortsMatch.groupCount >= 1) {
-      return shortsMatch.group(1);
-    }
-
-    // 3. فحص الروابط العامة v={id}
-    final vMatch =
-        RegExp(r'(?:v=|\/)([a-zA-Z0-9_-]{11})(?:\?|&|$)').firstMatch(clean);
-    if (vMatch != null && vMatch.groupCount >= 1) {
-      return vMatch.group(1);
+    if (fallbackShorts != null && fallbackShorts.groupCount >= 1) {
+      return fallbackShorts.group(1);
     }
 
     return null;
@@ -208,6 +226,7 @@ class _UniversalInlineVideoPlayerState
   bool _isPlaying = false;
   late bool _isVertical;
   bool _isLoading = false;
+  bool _useWebFallback = false;
 
   YoutubePlayerController? _ytController;
   WebViewController? _webViewController;
@@ -261,21 +280,39 @@ class _UniversalInlineVideoPlayerState
     });
 
     if (_youtubeId != null && _youtubeId!.isNotEmpty) {
-      // مشغل يوتيوب المدمج
-      _ytController = YoutubePlayerController(
-        initialVideoId: _youtubeId!,
-        flags: const YoutubePlayerFlags(
-          autoPlay: true,
-          mute: false,
-          disableDragSeek: false,
-          loop: true,
-          enableCaption: false,
-        ),
-      );
-      setState(() => _isLoading = false);
+      if (Platform.isIOS) {
+        // On iOS, play directly via inline WKWebView embed without leaving app.
+        setState(() {
+          _useWebFallback = true;
+          _isLoading = false;
+        });
+      } else {
+        // On Android, keep YoutubePlayer with automatic WebView fallback on error.
+        _ytController = YoutubePlayerController(
+          initialVideoId: _youtubeId!,
+          flags: const YoutubePlayerFlags(
+            autoPlay: true,
+            mute: false,
+            disableDragSeek: false,
+            loop: true,
+            enableCaption: false,
+          ),
+        )..addListener(_onYoutubeStateChanged);
+        setState(() {
+          _useWebFallback = false;
+          _isLoading = false;
+        });
+      }
     } else {
       // مشغل الويب المدمج لفيسبوك والروابط الأخرى
       _initWebPlayer();
+    }
+  }
+
+  void _onYoutubeStateChanged() {
+    final ctrl = _ytController;
+    if (ctrl != null && ctrl.value.hasError && !_useWebFallback && mounted) {
+      setState(() => _useWebFallback = true);
     }
   }
 
@@ -294,7 +331,12 @@ class _UniversalInlineVideoPlayerState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'تعذر فتح الرابط الخارجي: $e',
+              safeTr(
+                'workout.externalLinkFailed',
+                fallback: 'تعذر فتح الرابط الخارجي: $e',
+                args: ['$e'],
+                context: context,
+              ),
               style: const TextStyle(fontFamily: 'Cairo'),
             ),
           ),
@@ -305,18 +347,37 @@ class _UniversalInlineVideoPlayerState
 
   void _initWebPlayer() {
     try {
-      final web = WebViewController()
+      late final PlatformWebViewControllerCreationParams params;
+      if (WebViewPlatform.instance is WebKitWebViewPlatform) {
+        params = WebKitWebViewControllerCreationParams(
+          allowsInlineMediaPlayback: true,
+          mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+        );
+      } else if (WebViewPlatform.instance is AndroidWebViewPlatform) {
+        params = AndroidWebViewControllerCreationParams();
+      } else {
+        params = const PlatformWebViewControllerCreationParams();
+      }
+
+      final userAgent = Platform.isIOS
+          ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+          : 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
+      final web = WebViewController.fromPlatformCreationParams(params)
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setUserAgent(
-            'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36')
+        ..setUserAgent(userAgent)
         ..setBackgroundColor(Colors.black)
         ..setNavigationDelegate(
           NavigationDelegate(
-            onPageStarted: (_) => setState(() => _isLoading = true),
-            onPageFinished: (_) => setState(() => _isLoading = false),
+            onPageStarted: (_) {
+              if (mounted) setState(() => _isLoading = true);
+            },
+            onPageFinished: (_) {
+              if (mounted) setState(() => _isLoading = false);
+            },
             onWebResourceError: (err) {
               log('WebPlayer Error: ${err.description}');
-              setState(() => _isLoading = false);
+              if (mounted) setState(() => _isLoading = false);
             },
             onNavigationRequest: (req) {
               final uri = Uri.tryParse(req.url);
@@ -327,6 +388,7 @@ class _UniversalInlineVideoPlayerState
                   host.contains('instagram.com') ||
                   host.contains('cdninstagram.com') ||
                   host.contains('youtube.com') ||
+                  host.contains('youtube-nocookie.com') ||
                   host.contains('googlevideo.com') ||
                   req.url.startsWith('data:') ||
                   req.url.startsWith('about:')) {
@@ -336,6 +398,11 @@ class _UniversalInlineVideoPlayerState
             },
           ),
         );
+
+      if (web.platform is AndroidWebViewController) {
+        (web.platform as AndroidWebViewController)
+            .setMediaPlaybackRequiresUserGesture(false);
+      }
 
       if (_platform == VideoPlatformType.facebook) {
         final clean = VideoUrlHelper.cleanVideoUrl(widget.videoUrl);
@@ -361,6 +428,7 @@ class _UniversalInlineVideoPlayerState
   }
 
   void _stopPlayback() {
+    _ytController?.removeListener(_onYoutubeStateChanged);
     _ytController?.pause();
     _ytController?.dispose();
     _ytController = null;
@@ -369,6 +437,7 @@ class _UniversalInlineVideoPlayerState
       setState(() {
         _isPlaying = false;
         _isLoading = false;
+        _useWebFallback = false;
       });
     }
   }
@@ -408,7 +477,11 @@ class _UniversalInlineVideoPlayerState
     final isYt = _youtubeId != null && _youtubeId!.isNotEmpty;
     final isFb = _platform == VideoPlatformType.facebook;
 
-    String platformBadge = 'شرح التمرين 🎬';
+    String platformBadge = safeTr(
+      'workout.platformBadgeDefault',
+      fallback: 'شرح التمرين 🎬',
+      context: context,
+    );
     Color platformColor = const Color(0xFFEF4444);
     IconData platformIcon = Icons.play_circle_fill_rounded;
 
@@ -538,7 +611,11 @@ class _UniversalInlineVideoPlayerState
                             ),
                             SizedBox(width: 4.w),
                             Text(
-                              _isVertical ? 'طولي 9:16' : 'عرضي 16:9',
+                              _isVertical
+                                  ? safeTr('workout.ratioVertical916',
+                                      fallback: 'طولي 9:16', context: context)
+                                  : safeTr('workout.ratioHorizontal169',
+                                      fallback: 'عرضي 16:9', context: context),
                               style: TextStyle(
                                 fontFamily: 'Cairo',
                                 fontSize: 9.5.sp,
@@ -586,7 +663,12 @@ class _UniversalInlineVideoPlayerState
                     children: [
                       Expanded(
                         child: Text(
-                          'تشغيل تكنيك ${widget.exerciseName}',
+                          safeTr(
+                            'workout.playExerciseTech',
+                            fallback: 'تشغيل تكنيك ${widget.exerciseName}',
+                            args: [widget.exerciseName],
+                            context: context,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -605,7 +687,11 @@ class _UniversalInlineVideoPlayerState
                           borderRadius: BorderRadius.circular(6.r),
                         ),
                         child: Text(
-                          'تشغيل في مكانه 🎬',
+                          safeTr(
+                            'workout.playInlineBtn',
+                            fallback: 'تشغيل في مكانه 🎬',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 10.sp,
@@ -697,8 +783,11 @@ class _UniversalInlineVideoPlayerState
 
                   // زر التبديل بين الطولي والعرضي (16:9 / 9:16)
                   Tooltip(
-                    message:
-                        _isVertical ? 'تحويل لعرضي 16:9' : 'تحويل لطولي 9:16',
+                    message: _isVertical
+                        ? safeTr('workout.switchTo169',
+                            fallback: 'تحويل لعرضي 16:9', context: context)
+                        : safeTr('workout.switchTo916',
+                            fallback: 'تحويل لطولي 9:16', context: context),
                     child: InkWell(
                       onTap: _toggleAspectRatio,
                       borderRadius: BorderRadius.circular(6.r),
@@ -721,7 +810,11 @@ class _UniversalInlineVideoPlayerState
                             ),
                             SizedBox(width: 4.w),
                             Text(
-                              _isVertical ? 'طولي' : 'عرضي',
+                              _isVertical
+                                  ? safeTr('workout.verticalShort',
+                                      fallback: 'طولي', context: context)
+                                  : safeTr('workout.horizontalShort',
+                                      fallback: 'عرضي', context: context),
                               style: TextStyle(
                                 fontFamily: 'Cairo',
                                 fontSize: 9.5.sp,
@@ -738,8 +831,19 @@ class _UniversalInlineVideoPlayerState
 
                   // زر فتح الرابط بالتطبيق المخصص
                   IconButton(
-                    tooltip:
-                        'فتح في ${_platform == VideoPlatformType.facebook ? 'تطبيق فيسبوك' : 'المتصفح'}',
+                    tooltip: safeTr(
+                      'workout.openInPlatform',
+                      fallback:
+                          'فتح في ${_platform == VideoPlatformType.facebook ? 'تطبيق فيسبوك' : 'المتصفح'}',
+                      args: [
+                        _platform == VideoPlatformType.facebook
+                            ? safeTr('workout.facebookApp',
+                                fallback: 'تطبيق فيسبوك', context: context)
+                            : safeTr('workout.browserLabel',
+                                fallback: 'المتصفح', context: context),
+                      ],
+                      context: context,
+                    ),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     icon: Icon(Icons.open_in_new_rounded,
@@ -750,7 +854,8 @@ class _UniversalInlineVideoPlayerState
 
                   // زر ملء الشاشة
                   IconButton(
-                    tooltip: 'تكبير ملء الشاشة',
+                    tooltip: safeTr('workout.fullscreenTooltip',
+                        fallback: 'تكبير ملء الشاشة', context: context),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     icon: Icon(Icons.fullscreen_rounded,
@@ -761,7 +866,8 @@ class _UniversalInlineVideoPlayerState
 
                   // زر إيقاف المشغل والعودة للغلاف
                   IconButton(
-                    tooltip: 'إيقاف الفيديو',
+                    tooltip: safeTr('workout.stopVideoTooltip',
+                        fallback: 'إيقاف الفيديو', context: context),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     icon: Icon(Icons.close_rounded,
@@ -781,7 +887,14 @@ class _UniversalInlineVideoPlayerState
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (_youtubeId != null && _ytController != null)
+                  if (_youtubeId != null &&
+                      _youtubeId!.isNotEmpty &&
+                      (Platform.isIOS || _useWebFallback))
+                    IosSafeYoutubeWebView(
+                      videoId: _youtubeId!,
+                      autoPlay: true,
+                    )
+                  else if (_youtubeId != null && _ytController != null)
                     YoutubePlayer(
                       controller: _ytController!,
                       showVideoProgressIndicator: true,
@@ -790,7 +903,9 @@ class _UniversalInlineVideoPlayerState
                         playedColor: AppColors.newPrimaryColor,
                         handleColor: AppColors.newPrimaryColor,
                       ),
-                      onReady: () => setState(() => _isLoading = false),
+                      onReady: () {
+                        if (mounted) setState(() => _isLoading = false);
+                      },
                     )
                   else if (_webViewController != null)
                     WebViewWidget(controller: _webViewController!)
@@ -825,7 +940,12 @@ class _UniversalInlineVideoPlayerState
                     SizedBox(width: 6.w),
                     Expanded(
                       child: Text(
-                        'الفيديو لا يفتح؟ (قد تكون الخصوصية محددة من الناشر)',
+                        safeTr(
+                          'workout.videoPrivacyHint',
+                          fallback:
+                              'الفيديو لا يفتح؟ (قد تكون الخصوصية محددة من الناشر)',
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 9.5.sp,
@@ -846,7 +966,11 @@ class _UniversalInlineVideoPlayerState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'فتح بفيسبوك',
+                              safeTr(
+                                'workout.openInFacebookShort',
+                                fallback: 'فتح بفيسبوك',
+                                context: context,
+                              ),
                               style: TextStyle(
                                 fontFamily: 'Cairo',
                                 fontSize: 9.5.sp,
@@ -897,23 +1021,38 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
   YoutubePlayerController? _ytCtrl;
   WebViewController? _webCtrl;
   bool _isLoading = true;
+  bool _useWebFallback = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.youtubeId != null && widget.youtubeId!.isNotEmpty) {
-      _ytCtrl = YoutubePlayerController(
-        initialVideoId: widget.youtubeId!,
-        flags: const YoutubePlayerFlags(
-          autoPlay: true,
-          mute: false,
-          disableDragSeek: false,
-          loop: true,
-        ),
-      );
-      _isLoading = false;
+      if (Platform.isIOS) {
+        _useWebFallback = true;
+        _isLoading = false;
+      } else {
+        _ytCtrl = YoutubePlayerController(
+          initialVideoId: widget.youtubeId!,
+          flags: const YoutubePlayerFlags(
+            autoPlay: true,
+            mute: false,
+            disableDragSeek: false,
+            loop: true,
+          ),
+        )..addListener(_onYoutubeError);
+        _isLoading = false;
+      }
     } else {
       _initWebPlayer();
+    }
+  }
+
+  void _onYoutubeError() {
+    if (_ytCtrl != null &&
+        _ytCtrl!.value.hasError &&
+        !_useWebFallback &&
+        mounted) {
+      setState(() => _useWebFallback = true);
     }
   }
 
@@ -932,7 +1071,12 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'تعذر فتح الرابط الخارجي: $e',
+              safeTr(
+                'workout.externalLinkFailed',
+                fallback: 'تعذر فتح الرابط الخارجي: $e',
+                args: ['$e'],
+                context: context,
+              ),
               style: const TextStyle(fontFamily: 'Cairo'),
             ),
           ),
@@ -942,15 +1086,34 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
   }
 
   void _initWebPlayer() {
-    _webCtrl = WebViewController()
+    late final PlatformWebViewControllerCreationParams params;
+    if (WebViewPlatform.instance is WebKitWebViewPlatform) {
+      params = WebKitWebViewControllerCreationParams(
+        allowsInlineMediaPlayback: true,
+        mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+      );
+    } else if (WebViewPlatform.instance is AndroidWebViewPlatform) {
+      params = AndroidWebViewControllerCreationParams();
+    } else {
+      params = const PlatformWebViewControllerCreationParams();
+    }
+
+    final userAgent = Platform.isIOS
+        ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+        : 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
+    _webCtrl = WebViewController.fromPlatformCreationParams(params)
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setUserAgent(
-          'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36')
+      ..setUserAgent(userAgent)
       ..setBackgroundColor(Colors.black)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageFinished: (_) => setState(() => _isLoading = false),
-          onWebResourceError: (_) => setState(() => _isLoading = false),
+          onPageFinished: (_) {
+            if (mounted) setState(() => _isLoading = false);
+          },
+          onWebResourceError: (_) {
+            if (mounted) setState(() => _isLoading = false);
+          },
           onNavigationRequest: (req) {
             final uri = Uri.tryParse(req.url);
             final host = uri?.host.toLowerCase() ?? '';
@@ -960,6 +1123,7 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
                 host.contains('instagram.com') ||
                 host.contains('cdninstagram.com') ||
                 host.contains('youtube.com') ||
+                host.contains('youtube-nocookie.com') ||
                 host.contains('googlevideo.com') ||
                 req.url.startsWith('data:') ||
                 req.url.startsWith('about:')) {
@@ -969,6 +1133,11 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
           },
         ),
       );
+
+    if (_webCtrl!.platform is AndroidWebViewController) {
+      (_webCtrl!.platform as AndroidWebViewController)
+          .setMediaPlaybackRequiresUserGesture(false);
+    }
 
     if (widget.platform == VideoPlatformType.facebook) {
       final clean = VideoUrlHelper.cleanVideoUrl(widget.videoUrl);
@@ -985,6 +1154,7 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
 
   @override
   void dispose() {
+    _ytCtrl?.removeListener(_onYoutubeError);
     _ytCtrl?.dispose();
     super.dispose();
   }
@@ -1012,7 +1182,11 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
         ),
         actions: [
           IconButton(
-            tooltip: 'فتح في التطبيق الخارجي / فيسبوك',
+            tooltip: safeTr(
+              'workout.openExternalTooltip',
+              fallback: 'فتح في التطبيق الخارجي / فيسبوك',
+              context: context,
+            ),
             icon: const Icon(Icons.open_in_new_rounded, color: Colors.white),
             onPressed: () => _openExternal(context),
           ),
@@ -1024,7 +1198,14 @@ class _FullscreenVideoViewerState extends State<_FullscreenVideoViewer> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (widget.youtubeId != null && _ytCtrl != null)
+              if (widget.youtubeId != null &&
+                  widget.youtubeId!.isNotEmpty &&
+                  (Platform.isIOS || _useWebFallback))
+                IosSafeYoutubeWebView(
+                  videoId: widget.youtubeId!,
+                  autoPlay: true,
+                )
+              else if (widget.youtubeId != null && _ytCtrl != null)
                 Center(
                   child: YoutubePlayer(
                     controller: _ytCtrl!,

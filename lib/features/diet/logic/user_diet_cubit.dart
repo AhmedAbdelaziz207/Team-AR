@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_service.dart';
@@ -11,50 +12,77 @@ import 'package:team_ar/features/diet/repos/user_diet_repository.dart';
 class UserDietCubit extends Cubit<UserDietState> {
   UserDietCubit() : super(const UserDietState.initial());
   final UserDietRepository repo = UserDietRepository(getIt<ApiService>());
+  List<UserDiet>? _cachedDiet;
 
-  // طريقة لتحميل البيانات المخزنة محلياً
-  Future<void> loadCachedDiet() async {
-    final cachedDietJson =
-        await SharedPreferencesHelper.getString(AppConstants.userDiet);
+  Future<String> _cacheKeyForUser(String? userId) async {
+    final effectiveId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : await SharedPreferencesHelper.getString(AppConstants.userId);
+    if (effectiveId != null && effectiveId.isNotEmpty) {
+      return '${AppConstants.userDiet}_$effectiveId';
+    }
+    return AppConstants.userDiet;
+  }
+
+  /// Loads locally cached diet data scoped to the active user.
+  Future<void> loadCachedDiet({String? userId}) async {
+    final key = await _cacheKeyForUser(userId);
+    String? cachedDietJson = await SharedPreferencesHelper.getString(key);
+    if ((cachedDietJson == null || cachedDietJson.isEmpty) &&
+        key != AppConstants.userDiet) {
+      cachedDietJson =
+          await SharedPreferencesHelper.getString(AppConstants.userDiet);
+    }
+
     if (cachedDietJson != null && cachedDietJson.isNotEmpty) {
       try {
         final List<dynamic> dietList = jsonDecode(cachedDietJson);
-        final List<UserDiet> userDiet =
-            dietList.map((item) => UserDiet.fromJson(item)).toList();
-        emit(UserDietState.success(userDiet));
+        final List<UserDiet> userDiet = dietList
+            .whereType<Map>()
+            .map((item) => UserDiet.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+        _cachedDiet = userDiet;
+        if (!isClosed) emit(UserDietState.success(userDiet));
       } catch (e) {
-        // في حالة حدوث خطأ في تحليل البيانات المخزنة، نتجاهل الخطأ ونستمر في تحميل البيانات من الخادم
+        log('Error parsing cached diet: $e');
       }
     }
   }
 
-  void getUserDiet({String? userId}) async {
-    // لا تقم بإصدار حالة التحميل إذا كانت هناك بيانات بالفعل
-    if (state is! UserDietSuccess) {
+  Future<void> getUserDiet({String? userId}) async {
+    if (_cachedDiet == null && state is! UserDietSuccess) {
       emit(const UserDietState.loading());
     }
 
     final result = await repo.getUserDiet(id: userId);
+    if (isClosed) return;
 
     result?.when(
-      success: (data) {
-        // تخزين البيانات محلياً
-        // تخزين البيانات محلياً
+      success: (data) async {
+        _cachedDiet = data;
         if (data.isNotEmpty) {
           try {
-            SharedPreferencesHelper.setString(
-              AppConstants.userDiet,
+            final key = await _cacheKeyForUser(userId);
+            await SharedPreferencesHelper.setString(
+              key,
               jsonEncode(data.map((diet) => diet.toJson()).toList()),
             );
           } catch (e) {
-            // Log error but do not crash app
-            print("Error caching user diet: $e");
+            log('Error caching user diet: $e');
           }
         }
-        emit(UserDietState.success(data));
+        if (!isClosed) emit(UserDietState.success(data));
       },
-      failure: (error) => {
-        if (!isClosed) emit(UserDietState.failure(error)),
+      failure: (error) async {
+        if (_cachedDiet != null && _cachedDiet!.isNotEmpty) {
+          if (!isClosed) emit(UserDietState.success(_cachedDiet!));
+          return;
+        }
+        await loadCachedDiet(userId: userId);
+        if (_cachedDiet != null && _cachedDiet!.isNotEmpty) {
+          return;
+        }
+        if (!isClosed) emit(UserDietState.failure(error));
       },
     );
   }

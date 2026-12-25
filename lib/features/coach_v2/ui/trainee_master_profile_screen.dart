@@ -8,6 +8,8 @@ import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/sections/ai_feature_gate.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 import 'package:team_ar/features/chat/model/chat_user_model.dart';
 import 'package:team_ar/features/diet_v2/models/diet_plan_model.dart';
 import 'package:team_ar/features/diet_v2/models/meal_model.dart';
@@ -161,7 +163,10 @@ class _TraineeMasterProfileScreenState
     );
 
     if (confirmed == true) {
-      final ok = await getIt<WorkoutRepositoryV2>().deleteWorkout(workout.id);
+      final ok = await getIt<WorkoutRepositoryV2>().deleteWorkout(
+        workout.id,
+        traineeId: widget.trainee.id,
+      );
       if (ok) {
         setState(() {
           _assignedWorkouts.removeWhere((w) => w.id == workout.id);
@@ -425,6 +430,30 @@ class _TraineeMasterProfileScreenState
         ),
         centerTitle: true,
         actions: [
+          AiAnyFeatureGate(
+            builder: (ctx) => IconButton(
+              tooltip: 'المساعد الذكي لهذا المتدرب',
+              icon: const Icon(
+                Icons.auto_awesome_rounded,
+                color: AppColors.primaryColor,
+              ),
+              onPressed: () {
+                final uid = AiFeatureFlagsService.instance.currentUserId ?? '';
+                Navigator.pushNamed(
+                  ctx,
+                  Routes.aiAssistantHub,
+                  arguments: {
+                    'userId': uid,
+                    'coachId': uid,
+                    'isCoach': true,
+                    'focusTraineeId': widget.trainee.id ?? '',
+                    'focusTraineeName':
+                        widget.trainee.name ?? widget.trainee.userName ?? '',
+                  },
+                );
+              },
+            ),
+          ),
           IconButton(
             tooltip: 'تحديث البيانات',
             icon: const Icon(Icons.refresh_rounded,
@@ -643,7 +672,7 @@ class _TraineeMasterProfileScreenState
                             color: Colors.white, size: 16),
                         SizedBox(width: 6.w),
                         Text(
-                          'سجل الأداء',
+                          'السجل الرياضي',
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 12.sp,

@@ -102,10 +102,10 @@ class RegisterScreen extends StatelessWidget {
                             style: ElevatedButton.styleFrom(
                               minimumSize: Size(250.w, 30.h),
                               backgroundColor:
-                                  AppColors.primaryColor.withOpacity(.8),
+                                  AppColors.primaryColor.withValues(alpha: 0.8),
                             ),
                             child: Text(
-                              AppLocalKeys.register,
+                              AppLocalKeys.register.tr(),
                               style: Theme.of(context)
                                   .textTheme
                                   .headlineMedium

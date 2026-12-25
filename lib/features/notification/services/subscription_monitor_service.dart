@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/common/notification_model.dart';
 import '../../../core/common/notification_type_enum.dart';
+import '../../../core/utils/safe_tr.dart';
 import 'local_notification_service.dart';
 import 'notification_storage.dart';
 
@@ -62,7 +63,8 @@ class SubscriptionMonitorService {
         await _checkSubscriptionExpiry(
           expiryDate: subscriptionData['expiryDate'],
           userId: subscriptionData['userId'],
-          userName: subscriptionData['userName'] ?? 'المستخدم',
+          userName: subscriptionData['userName'] ??
+              safeTr('common.member', fallback: 'المستخدم'),
         );
       }
     } catch (e) {
@@ -135,8 +137,13 @@ class SubscriptionMonitorService {
         // اشتراك منتهي
         notification = NotificationModel(
           id: 'sub_expired_${DateTime.now().millisecondsSinceEpoch}',
-          title: '⚠️ انتهى اشتراكك',
-          body: 'مرحباً $userName، لقد انتهت صلاحية اشتراكك. يرجى تجديد الاشتراك للمتابعة واستكمال رحلة اللياقة.',
+          title: safeTr('notif.subExpiredTitle', fallback: '⚠️ انتهى اشتراكك'),
+          body: safeTr(
+            'notif.subExpiredWelcomeBody',
+            fallback:
+                'مرحباً $userName، لقد انتهت صلاحية اشتراكك. يرجى تجديد الاشتراك للمتابعة واستكمال رحلة اللياقة.',
+            args: [userName],
+          ),
           type: NotificationType.subscriptionExpiry,
           createdAt: DateTime.now(),
           isRead: false,
@@ -150,12 +157,22 @@ class SubscriptionMonitorService {
         );
       } else {
         // اشتراك قارب على الانتهاء
-        String dayText = daysUntilExpiry == 1 ? 'يوم واحد' : '$daysUntilExpiry أيام';
+        final String dayText = daysUntilExpiry == 1
+            ? safeTr('notif.oneDay', fallback: 'يوم واحد')
+            : '$daysUntilExpiry ${safeTr('common.daysLabel', fallback: 'أيام')}';
 
         notification = NotificationModel(
           id: 'sub_expiring_${DateTime.now().millisecondsSinceEpoch}',
-          title: '⏰ تنتهي صلاحية اشتراكك قريباً',
-          body: 'مرحباً $userName، سينتهي اشتراكك خلال $dayText. جدد اشتراكك الآن لضمان استمرار الخدمة دون انقطاع.',
+          title: safeTr(
+            'notif.subExpiringTitle',
+            fallback: '⏰ تنتهي صلاحية اشتراكك قريباً',
+          ),
+          body: safeTr(
+            'notif.subExpiringWelcomeBody',
+            fallback:
+                'مرحباً $userName، سينتهي اشتراكك خلال $dayText. جدد اشتراكك الآن لضمان استمرار الخدمة دون انقطاع.',
+            args: [userName, dayText],
+          ),
           type: NotificationType.subscriptionExpiry,
           createdAt: DateTime.now(),
           isRead: false,
@@ -279,7 +296,7 @@ class SubscriptionMonitorService {
       await _checkSubscriptionExpiry(
         expiryDate: expiryDate,
         userId: userId,
-        userName: userName ?? 'المستخدم',
+        userName: userName ?? safeTr('common.member', fallback: 'المستخدم'),
       );
     } catch (e) {
       debugPrint('Error in manual subscription check: $e');

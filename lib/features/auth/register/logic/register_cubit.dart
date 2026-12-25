@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:team_ar/core/network/api_error_model.dart';
 import 'package:team_ar/core/routing/routes.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/auth/register/logic/register_state.dart';
 import 'package:team_ar/features/auth/register/model/user_model.dart';
 import 'package:team_ar/features/auth/register/repos/register_repository.dart';
@@ -24,7 +25,13 @@ class RegisterCubit extends Cubit<RegisterState> {
     // التحقق من تطابق كلمتي المرور
     if (passwordController.text.trim() != confirmPasswordController.text.trim()) {
       emit(RegisterState.failure(
-        ApiErrorModel(message: 'كلمة المرور غير متطابقة', statusCode: 0),
+        ApiErrorModel(
+          message: safeTr(
+            'authPlans.passwordsMismatch',
+            fallback: 'كلمة المرور غير متطابقة',
+          ),
+          statusCode: 0,
+        ),
       ));
       return;
     }

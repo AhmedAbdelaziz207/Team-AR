@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../model/chat_model.dart';
 import '../model/chat_user_model.dart';
@@ -7,118 +8,192 @@ class ChatStorage {
   static const String _chatMessagesPrefix = 'chat_messages_';
   static const String _chatUsersKey = 'chat_users';
   static const String _lastSyncKey = 'last_chat_sync';
-  static const int _maxStoredMessages = 200; // عدد الرسائل المخزنة لكل محادثة
+  static const String _readWatermarksKey = 'chat_read_watermarks_v1';
+  static const int _maxStoredMessages = 200;
 
-  // حفظ رسائل المحادثة مع مستخدم معين
-  Future<void> saveMessages(String userId, List<ChatMessageModel> messages) async {
+  /// Advances the local persistent read watermark for [peerId] under [currentUserId].
+  Future<void> markPeerReadAt(
+    String currentUserId,
+    String peerId,
+    DateTime readAtUtc,
+  ) async {
+    final uid = currentUserId.trim();
+    final pid = peerId.trim();
+    if (uid.isEmpty || pid.isEmpty) return;
+
     try {
       final prefs = await SharedPreferences.getInstance();
-      final key = _chatMessagesPrefix + userId;
-      
-      // ترتيب الرسائل حسب الوقت (الأحدث أولاً)
-      messages.sort((a, b) => b.timestamp!.compareTo(a.timestamp!));
-      
-      // تحديد عدد الرسائل المخزنة
-      if (messages.length > _maxStoredMessages) {
-        messages = messages.sublist(0, _maxStoredMessages);
+      final raw = prefs.getString(_readWatermarksKey);
+      final Map<String, dynamic> map = (raw != null && raw.isNotEmpty)
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+
+      final compositeKey = '$uid::$pid';
+      final normalizedNew = readAtUtc.toUtc();
+      final existing =
+          DateTime.tryParse(map[compositeKey]?.toString() ?? '')?.toUtc();
+
+      if (existing != null && !normalizedNew.isAfter(existing)) {
+        return;
       }
-      
-      final messagesJson = messages.map((msg) => msg.toJson()).toList();
-      await prefs.setString(key, jsonEncode(messagesJson));
+
+      map[compositeKey] = normalizedNew.toIso8601String();
+      await prefs.setString(_readWatermarksKey, jsonEncode(map));
     } catch (e) {
-      print('خطأ في حفظ رسائل المحادثة: $e');
+      log('ChatStorage.markPeerReadAt error: $e');
     }
   }
 
-  // الحصول على رسائل المحادثة مع مستخدم معين
+  /// Returns persistent UTC read watermarks keyed by `peerId` for [currentUserId].
+  Future<Map<String, DateTime>> getReadWatermarks(String currentUserId) async {
+    final uid = currentUserId.trim();
+    if (uid.isEmpty) return const {};
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_readWatermarksKey);
+      if (raw == null || raw.isEmpty) return const {};
+
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+
+      final prefix = '$uid::';
+      final result = <String, DateTime>{};
+      decoded.forEach((k, v) {
+        final keyStr = k?.toString() ?? '';
+        if (keyStr.startsWith(prefix)) {
+          final peerId = keyStr.substring(prefix.length);
+          final dt = DateTime.tryParse(v?.toString() ?? '')?.toUtc();
+          if (peerId.isNotEmpty && dt != null) {
+            result[peerId] = dt;
+          }
+        }
+      });
+      return result;
+    } catch (e) {
+      log('ChatStorage.getReadWatermarks error: $e');
+      return const {};
+    }
+  }
+
+  static DateTime _parseTime(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    return DateTime.tryParse(raw.trim()) ??
+        DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  /// Saves conversation messages sorted in ascending chronological order
+  /// (oldest -> newest), retaining the most recent [_maxStoredMessages] items.
+  Future<void> saveMessages(
+    String userId,
+    List<ChatMessageModel> messages,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _chatMessagesPrefix + userId;
+
+      var copy = List<ChatMessageModel>.from(messages);
+      copy.sort(
+        (a, b) => _parseTime(a.timestamp).compareTo(_parseTime(b.timestamp)),
+      );
+
+      if (copy.length > _maxStoredMessages) {
+        copy = copy.sublist(copy.length - _maxStoredMessages);
+      }
+
+      final messagesJson = copy.map((msg) => msg.toJson()).toList();
+      await prefs.setString(key, jsonEncode(messagesJson));
+    } catch (e) {
+      log('ChatStorage.saveMessages error: $e');
+    }
+  }
+
+  /// Returns cached conversation messages in ascending chronological order.
   Future<List<ChatMessageModel>> getMessages(String userId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final key = _chatMessagesPrefix + userId;
       final messagesJson = prefs.getString(key);
-      
-      if (messagesJson == null) return [];
-      
-      final List decodedList = jsonDecode(messagesJson);
+
+      if (messagesJson == null || messagesJson.isEmpty) return [];
+
+      final List decodedList = jsonDecode(messagesJson) as List;
       final messages = decodedList
-          .map((json) => ChatMessageModel.fromJson(json))
+          .whereType<Map>()
+          .map((json) =>
+              ChatMessageModel.fromJson(Map<String, dynamic>.from(json)))
           .toList();
-      
-      // ترتيب الرسائل حسب الوقت (الأحدث أولاً)
-      messages.sort((a, b) => b.timestamp!.compareTo(a.timestamp!));
-      
+
+      messages.sort(
+        (a, b) => _parseTime(a.timestamp).compareTo(_parseTime(b.timestamp)),
+      );
+
       return messages;
     } catch (e) {
-      print('خطأ في استرجاع رسائل المحادثة: $e');
+      log('ChatStorage.getMessages error: $e');
       return [];
     }
   }
 
-  // حفظ قائمة المستخدمين
   Future<void> saveUsers(List<ChatUserModel> users) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final usersJson = users.map((user) => user.toJson()).toList();
       await prefs.setString(_chatUsersKey, jsonEncode(usersJson));
     } catch (e) {
-      print('خطأ في حفظ قائمة المستخدمين: $e');
+      log('ChatStorage.saveUsers error: $e');
     }
   }
 
-  // الحصول على قائمة المستخدمين
   Future<List<ChatUserModel>> getUsers() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final usersJson = prefs.getString(_chatUsersKey);
-      
-      if (usersJson == null) return [];
-      
-      final List decodedList = jsonDecode(usersJson);
-      final users = decodedList
-          .map((json) => ChatUserModel.fromJson(json))
+
+      if (usersJson == null || usersJson.isEmpty) return [];
+
+      final List decodedList = jsonDecode(usersJson) as List;
+      return decodedList
+          .whereType<Map>()
+          .map((json) => ChatUserModel.fromJson(Map<String, dynamic>.from(json)))
           .toList();
-      
-      return users;
     } catch (e) {
-      print('خطأ في استرجاع قائمة المستخدمين: $e');
+      log('ChatStorage.getUsers error: $e');
       return [];
     }
   }
 
-  // حفظ وقت آخر مزامنة
   Future<void> saveLastSyncTime() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final now = DateTime.now().toIso8601String();
       await prefs.setString(_lastSyncKey, now);
     } catch (e) {
-      print('خطأ في حفظ وقت آخر مزامنة: $e');
+      log('ChatStorage.saveLastSyncTime error: $e');
     }
   }
 
-  // الحصول على وقت آخر مزامنة
   Future<DateTime?> getLastSyncTime() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final timeString = prefs.getString(_lastSyncKey);
-      
-      if (timeString == null) return null;
-      
-      return DateTime.parse(timeString);
+      if (timeString == null || timeString.isEmpty) return null;
+      return DateTime.tryParse(timeString);
     } catch (e) {
-      print('خطأ في استرجاع وقت آخر مزامنة: $e');
+      log('ChatStorage.getLastSyncTime error: $e');
       return null;
     }
   }
 
-  // إضافة رسالة جديدة إلى المحادثة
   Future<void> addMessage(String userId, ChatMessageModel message) async {
     try {
       final messages = await getMessages(userId);
-      messages.insert(0, message); // إضافة الرسالة في بداية القائمة
+      messages.add(message);
       await saveMessages(userId, messages);
     } catch (e) {
-      print('خطأ في إضافة رسالة جديدة: $e');
+      log('ChatStorage.addMessage error: $e');
     }
   }
 }

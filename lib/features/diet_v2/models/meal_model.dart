@@ -30,18 +30,36 @@ class MealModel {
     List<MealIngredientModel> ingredients = const [],
     bool isConsumed = false,
   }) {
+    List<MealIngredientModel> resolvedIngredients = ingredients;
+    if (resolvedIngredients.isEmpty && json['meal_ingredients'] is List) {
+      resolvedIngredients = (json['meal_ingredients'] as List)
+          .whereType<Map>()
+          .map(
+            (i) => MealIngredientModel.fromJson(Map<String, dynamic>.from(i)),
+          )
+          .toList();
+    }
+
     return MealModel(
-      id: json['id'] as String,
-      dietPlanId: json['diet_plan_id'] as String? ?? '',
-      mealType: json['meal_type'] as String? ?? 'breakfast',
+      id: json['id']?.toString() ?? '',
+      dietPlanId: json['diet_plan_id']?.toString() ?? '',
+      mealType: json['meal_type']?.toString() ?? 'breakfast',
       totalCalories: (json['total_calories'] as num?)?.toDouble() ?? 0.0,
       totalProtein: (json['total_protein'] as num?)?.toDouble() ?? 0.0,
       totalCarbs: (json['total_carbs'] as num?)?.toDouble() ?? 0.0,
       totalFats: (json['total_fats'] as num?)?.toDouble() ?? 0.0,
-      cookingVideoUrl: json['cooking_video_url'] as String?,
-      ingredients: ingredients,
-      isConsumed: isConsumed,
+      cookingVideoUrl: json['cooking_video_url']?.toString(),
+      ingredients: resolvedIngredients,
+      isConsumed: (json['is_consumed'] as bool?) ?? isConsumed,
     );
+  }
+
+  /// Serializes meal with nested ingredients and completion flag for local cache.
+  Map<String, dynamic> toCacheJson() {
+    final map = toJson();
+    map['meal_ingredients'] = ingredients.map((i) => i.toJson()).toList();
+    map['is_consumed'] = isConsumed;
+    return map;
   }
 
   Map<String, dynamic> toJson() {

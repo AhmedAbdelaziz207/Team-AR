@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/utils/app_local_keys.dart';
 import 'package:team_ar/core/utils/extensions.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/home/admin/data/trainee_model.dart';
 import 'package:team_ar/features/home/user/logic/user_cubit.dart';
 import 'package:team_ar/features/home/user/logic/user_state.dart';
@@ -136,6 +137,24 @@ class _MemberShipCardState extends State<MemberShipCard> {
                 saveUserExerciseInfo(user.userData);
                 return _buildCardContent(user.userData);
               },
+              failure: (failureState) {
+                // إذا كان لدينا بيانات مخزنة مؤقتًا، نعرضها في حالة الخطأ
+                if (!_isLoading && _cachedUserData != null) {
+                  return _buildCardContent(_cachedUserData!);
+                }
+                return _MembershipErrorContent(
+                  message: failureState.errorMessage,
+                  onRetry: () async {
+                    final userId = await SharedPreferencesHelper.getString(
+                      AppConstants.userId,
+                    );
+                    if (!context.mounted || userId == null || userId.isEmpty) {
+                      return;
+                    }
+                    await context.read<UserCubit>().refreshUserData(userId);
+                  },
+                );
+              },
               orElse: () {
                 // إذا كان لدينا بيانات مخزنة مؤقتًا، نعرضها في حالة الخطأ
                 if (!_isLoading && _cachedUserData != null) {
@@ -176,7 +195,9 @@ class _MemberShipCardState extends State<MemberShipCard> {
                   ),
                   SizedBox(height: 4.h),
                   Text(
-                    _getJoinedText(userData.startPackage!),
+                    userData.startPackage != null
+                        ? _getJoinedText(userData.startPackage!)
+                        : AppLocalKeys.appName.tr(),
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                           color: Colors.white,
                           fontSize: 12.sp,
@@ -243,5 +264,65 @@ class _MemberShipCardState extends State<MemberShipCard> {
         userData.exerciseId,
       );
     }
+  }
+}
+
+class _MembershipErrorContent extends StatelessWidget {
+  const _MembershipErrorContent({
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              color: Colors.white.withValues(alpha: 0.9),
+              size: 24.sp,
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: Text(
+                message.isNotEmpty
+                    ? message
+                    : safeTr(
+                        'homeUser.membershipLoadError',
+                        fallback: 'تعذر تحميل بيانات الاشتراك، يرجى المحاولة مرة أخرى',
+                        context: context,
+                      ),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: 10.h),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+            label: Text(
+              safeTr('common.retry', fallback: 'إعادة المحاولة', context: context),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

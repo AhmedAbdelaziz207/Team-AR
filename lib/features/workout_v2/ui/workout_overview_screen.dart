@@ -7,6 +7,7 @@ import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/core/routing/routes.dart';
 import '../../work_out/widgets/workout_card.dart';
@@ -14,7 +15,9 @@ import '../logic/workout_overview_cubit.dart';
 import '../models/workout_model.dart';
 import '../models/exercise_model.dart';
 import '../repos/workout_repository_v2.dart';
+import '../widgets/rest_day_overview_card.dart';
 import '../widgets/universal_inline_video_player.dart';
+import '../widgets/workout_day_switcher_bar.dart';
 import 'workout_focus_mode_screen.dart';
 
 class WorkoutOverviewScreen extends StatelessWidget {
@@ -66,7 +69,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
         leading:
             isModal ? const AppBarBackButton(color: AppColors.black) : null,
         title: Text(
-          'خطة تدريب اليوم',
+          safeTr(
+            'workout.todayPlanAppBarTitle',
+            fallback: 'خطة تدريب اليوم',
+            context: context,
+          ),
           style: TextStyle(
             color: AppColors.black,
             fontSize: 18.sp,
@@ -77,7 +84,36 @@ class _WorkoutOverviewContent extends StatelessWidget {
         centerTitle: isModal,
         actions: [
           IconButton(
-            tooltip: 'خطة التمارين المرفقة (PDF)',
+            tooltip: safeTr(
+              'workout.smartRecordTooltip',
+              fallback: 'السجل الرياضي الذكي',
+              context: context,
+            ),
+            icon: Container(
+              padding: EdgeInsets.all(7.r),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Icon(
+                Icons.emoji_events_rounded,
+                color: Colors.amber[800],
+                size: 20,
+              ),
+            ),
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              Navigator.pushNamed(context, Routes.athleticRecord).then((_) {
+                if (context.mounted) _reload(context);
+              });
+            },
+          ),
+          IconButton(
+            tooltip: safeTr(
+              'workout.attachedPdfTooltip',
+              fallback: 'خطة التمارين المرفقة (PDF)',
+              context: context,
+            ),
             icon: Container(
               padding: EdgeInsets.all(7.r),
               decoration: BoxDecoration(
@@ -150,12 +186,18 @@ class _WorkoutOverviewContent extends StatelessWidget {
                             borderRadius: BorderRadius.circular(10.r),
                           ),
                         ),
-                        child: const Text('إعادة المحاولة',
-                            style: TextStyle(
-                              fontFamily: 'Cairo',
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            )),
+                        child: Text(
+                          safeTr(
+                            'common.retry',
+                            fallback: 'إعادة المحاولة',
+                            context: context,
+                          ),
+                          style: const TextStyle(
+                            fontFamily: 'Cairo',
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -182,6 +224,86 @@ class _WorkoutOverviewContent extends StatelessWidget {
   Widget _buildSuccessView(BuildContext context, WorkoutOverviewSuccess state) {
     final workout = state.workout;
 
+    // يوم راحة معتمد من المدرب
+    if (workout.isRestDay) {
+      final hasMultiple = state.allAssignedWorkouts.length > 1;
+      WorkoutModel? nextWorkout;
+      String? nextLabel;
+      if (hasMultiple) {
+        final nextIdx =
+            (state.currentDayIndex + 1) % state.allAssignedWorkouts.length;
+        nextWorkout = state.allAssignedWorkouts[nextIdx];
+        final nextRaw = nextWorkout.dayOfWeek?.trim();
+        nextLabel = (nextRaw != null && nextRaw.isNotEmpty)
+            ? nextRaw
+            : safeTr(
+                'workout.dayNumber',
+                fallback: 'اليوم ${nextIdx + 1}',
+                args: ['${nextIdx + 1}'],
+                context: context,
+              );
+      }
+
+      return SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (state.isFromCache)
+              WorkoutOfflineCacheBanner(onRetry: () => _reload(context)),
+            if (hasMultiple) ...[
+              WorkoutDaySwitcherBar(
+                workouts: state.allAssignedWorkouts,
+                selectedIndex: state.currentDayIndex,
+                onDaySelected: (idx) {
+                  context.read<WorkoutOverviewCubit>().selectWorkoutDay(
+                        state.allAssignedWorkouts[idx],
+                        idx,
+                      );
+                },
+              ),
+              SizedBox(height: 12.h),
+            ],
+            RestDayOverviewCard(
+              workout: workout,
+              hasMultipleDays: hasMultiple,
+              nextWorkout: nextWorkout,
+              nextDayLabel: nextLabel,
+              onCompleteRestDay: () async {
+                final userId = await SharedPreferencesHelper.getString(
+                  AppConstants.userId,
+                );
+                if (!context.mounted) return;
+                await context
+                    .read<WorkoutOverviewCubit>()
+                    .completeCurrentDayAndAdvance(userId ?? '');
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      safeTr(
+                        'workout.restDayCompletedToast',
+                        args: [nextLabel ?? ''],
+                        fallback:
+                            'أحسنت! تم تسجيل يوم الراحة والانتقال إلى ${nextLabel ?? 'اليوم التالي'} 🔋',
+                        context: context,
+                      ),
+                      style: const TextStyle(fontFamily: 'Cairo'),
+                    ),
+                    backgroundColor: const Color(0xFF0D9488),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      );
+    }
+
     // في حال كانت الخطة عبارة عن ملف PDF فقط بدون تمارين تفاعلية
     if (workout.exercises.isEmpty &&
         workout.pdfAttachmentUrl != null &&
@@ -190,10 +312,28 @@ class _WorkoutOverviewContent extends StatelessWidget {
     }
 
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (state.isFromCache)
+            WorkoutOfflineCacheBanner(onRetry: () => _reload(context)),
+          if (state.allAssignedWorkouts.length > 1) ...[
+            WorkoutDaySwitcherBar(
+              workouts: state.allAssignedWorkouts,
+              selectedIndex: state.currentDayIndex,
+              onDaySelected: (idx) {
+                context.read<WorkoutOverviewCubit>().selectWorkoutDay(
+                      state.allAssignedWorkouts[idx],
+                      idx,
+                    );
+              },
+            ),
+            SizedBox(height: 12.h),
+          ],
           // 1. Hero Card: Target Muscles & Title
           _HeroMuscleCard(workout: workout),
 
@@ -211,7 +351,8 @@ class _WorkoutOverviewContent extends StatelessWidget {
             children: [
               Expanded(
                 child: _MetricCard(
-                  title: 'التمارين',
+                  title: safeTr('workout.exercisesLabel',
+                      fallback: 'التمارين', context: context),
                   value: '${state.totalExercises}',
                   icon: Icons.fitness_center_rounded,
                   color: AppColors.newPrimaryColor,
@@ -220,7 +361,8 @@ class _WorkoutOverviewContent extends StatelessWidget {
               SizedBox(width: 8.w),
               Expanded(
                 child: _MetricCard(
-                  title: 'المجموعات',
+                  title: safeTr('workout.setsLabel',
+                      fallback: 'المجموعات', context: context),
                   value: '${state.totalSets}',
                   icon: Icons.repeat_rounded,
                   color: const Color(0xFF3B82F6),
@@ -229,7 +371,8 @@ class _WorkoutOverviewContent extends StatelessWidget {
               SizedBox(width: 8.w),
               Expanded(
                 child: _MetricCard(
-                  title: 'التكرارات',
+                  title: safeTr('workout.repsLabel',
+                      fallback: 'التكرارات', context: context),
                   value: state.estimatedReps,
                   icon: Icons.bolt_rounded,
                   color: const Color(0xFF10B981),
@@ -293,7 +436,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'بدء تمرين اليوم 🎬',
+                          safeTr(
+                            'workout.startTodayBtn',
+                            fallback: 'بدء تمرين اليوم 🎬',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 16.sp,
@@ -303,7 +450,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                         ),
                         SizedBox(height: 3.h),
                         Text(
-                          'شاشة التمرين الشاملة: فيديوهات التكنيك، تفاصيل التمرين، وتسجيل المجموعات مباشرة',
+                          safeTr(
+                            'workout.startTodaySub',
+                            fallback:
+                                'شاشة التمرين الشاملة: فيديوهات التكنيك، تفاصيل التمرين، وتسجيل المجموعات مباشرة',
+                            context: context,
+                          ),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 11.sp,
@@ -320,6 +472,62 @@ class _WorkoutOverviewContent extends StatelessWidget {
               ),
             ),
           ),
+
+          if (state.allAssignedWorkouts.length > 1) ...[
+            SizedBox(height: 10.h),
+            Builder(
+              builder: (btnCtx) {
+                final nextIdx =
+                    (state.currentDayIndex + 1) % state.allAssignedWorkouts.length;
+                final nextWorkout = state.allAssignedWorkouts[nextIdx];
+                final nextRaw = nextWorkout.dayOfWeek?.trim();
+                final nextLabel = (nextRaw != null && nextRaw.isNotEmpty)
+                    ? nextRaw
+                    : safeTr(
+                        'workout.dayNumber',
+                        fallback: 'اليوم ${nextIdx + 1}',
+                        args: ['${nextIdx + 1}'],
+                        context: btnCtx,
+                      );
+
+                return AdvanceWorkoutDayButton(
+                  nextDayLabel: nextLabel,
+                  onPressed: () async {
+                    HapticFeedback.mediumImpact();
+                    final userId = await SharedPreferencesHelper.getString(
+                      AppConstants.userId,
+                    );
+                    if (!btnCtx.mounted) return;
+                    await btnCtx
+                        .read<WorkoutOverviewCubit>()
+                        .completeCurrentDayAndAdvance(
+                          userId ?? 'test_trainee',
+                        );
+                    if (!btnCtx.mounted) return;
+                    ScaffoldMessenger.of(btnCtx).showSnackBar(
+                      SnackBar(
+                        behavior: SnackBarBehavior.floating,
+                        backgroundColor: const Color(0xFF10B981),
+                        content: Text(
+                          safeTr(
+                            'workout.advancedToDayToast',
+                            fallback: 'تم إنهاء اليوم والانتقال إلى $nextLabel 💪',
+                            args: [nextLabel],
+                            context: btnCtx,
+                          ),
+                          style: const TextStyle(
+                            fontFamily: 'Cairo',
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ],
 
           SizedBox(height: 16.h),
 
@@ -340,7 +548,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'قائمة التمارين (${workout.exercises.length})',
+                safeTr(
+                  'workout.exercisesListCount',
+                  fallback: 'قائمة التمارين (${workout.exercises.length})',
+                  args: ['${workout.exercises.length}'],
+                  context: context,
+                ),
                 style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 16.sp,
@@ -348,12 +561,19 @@ class _WorkoutOverviewContent extends StatelessWidget {
                   color: AppColors.black,
                 ),
               ),
-              Text(
-                'اضغط لبدء التمرين في الوضع الشامل',
-                style: TextStyle(
-                  fontFamily: 'Cairo',
-                  fontSize: 11.sp,
-                  color: Colors.grey[600],
+              Flexible(
+                child: Text(
+                  safeTr(
+                    'workout.tapToStartFull',
+                    fallback: 'اضغط لبدء التمرين في الوضع الشامل',
+                    context: context,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 11.sp,
+                    color: Colors.grey[600],
+                  ),
                 ),
               ),
             ],
@@ -444,7 +664,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                               size: 14.sp, color: AppColors.newPrimaryColor),
                           SizedBox(width: 4.w),
                           Text(
-                            'خطة معتمدة من الكابتن',
+                            safeTr(
+                              'workout.coachApprovedPlan',
+                              fallback: 'خطة معتمدة من الكابتن',
+                              context: context,
+                            ),
                             style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 11.sp,
@@ -466,7 +690,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 Text(
                   workout.title.isNotEmpty
                       ? workout.title
-                      : 'خطة التمارين الخاصة بك (PDF)',
+                      : safeTr(
+                          'workout.yourPdfPlanTitle',
+                          fallback: 'خطة التمارين الخاصة بك (PDF)',
+                          context: context,
+                        ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 19.sp,
@@ -514,7 +742,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                     icon: const Icon(Icons.menu_book_rounded,
                         color: Colors.white),
                     label: Text(
-                      'فتح وتصفح ملف الخطة التدريبية 📄',
+                      safeTr(
+                        'workout.openPdfBtn',
+                        fallback: 'فتح وتصفح ملف الخطة التدريبية 📄',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 14.sp,
@@ -562,7 +794,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'حماية وتخزين محلي فوري',
+                        safeTr(
+                          'workout.localProtectedTitle',
+                          fallback: 'حماية وتخزين محلي فوري',
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 13.sp,
@@ -571,7 +807,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'يتم حفظ ملف التمرين على هاتفك تلقائياً لفتحه بدون إنترنت وبحماية كاملة من النسخ.',
+                        safeTr(
+                          'workout.localProtectedDesc',
+                          fallback:
+                              'يتم حفظ ملف التمرين على هاتفك تلقائياً لفتحه بدون إنترنت وبحماية كاملة من النسخ.',
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 11.sp,
@@ -622,7 +863,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'مرفق لك ملف الخطة الشاملة (PDF) 📄',
+                    safeTr(
+                      'workout.attachedPdfCardTitle',
+                      fallback: 'مرفق لك ملف الخطة الشاملة (PDF) 📄',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 13.sp,
@@ -631,7 +876,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'اضغط هنا لمراجعة الملف الكامل وتفاصيل التمارين والنصائح المرفقة',
+                    safeTr(
+                      'workout.attachedPdfCardSub',
+                      fallback:
+                          'اضغط هنا لمراجعة الملف الكامل وتفاصيل التمارين والنصائح المرفقة',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 10.5.sp,
@@ -723,7 +973,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'خطة التمارين المعتمدة',
+                                    safeTr(
+                                      'workout.approvedPlanCardTitle',
+                                      fallback: 'خطة التمارين المعتمدة',
+                                      context: context,
+                                    ),
                                     style: TextStyle(
                                       fontFamily: 'Cairo',
                                       fontSize: 14.sp,
@@ -733,7 +987,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                                   ),
                                   SizedBox(height: 4.h),
                                   Text(
-                                    'تم إعداد وتخصيص خطتك التدريبية المعتمدة من قِبل الكابتن.\nيمكنك فتح وتصفح ملف الخطة التدريبية بالكامل عبر الزر أدناه.',
+                                    safeTr(
+                                      'workout.approvedPlanCardDesc',
+                                      fallback:
+                                          'تم إعداد وتخصيص خطتك التدريبية المعتمدة من قِبل الكابتن.\nيمكنك فتح وتصفح ملف الخطة التدريبية بالكامل عبر الزر أدناه.',
+                                      context: context,
+                                    ),
                                     style: TextStyle(
                                       fontFamily: 'Cairo',
                                       fontSize: 12.sp,
@@ -794,7 +1053,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                                 SizedBox(width: 10.w),
                                 Flexible(
                                   child: Text(
-                                    'فتح ملف خطة التمارين (PDF)',
+                                    safeTr(
+                                      'workout.openPdfPlanBtn',
+                                      fallback: 'فتح ملف خطة التمارين (PDF)',
+                                      context: context,
+                                    ),
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontFamily: 'Cairo',
@@ -845,7 +1108,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 ),
                 SizedBox(height: 20.h),
                 Text(
-                  'أهلاً بك يا بطل! 🏋️‍♂️',
+                  safeTr(
+                    'workout.welcomeNoPlanTitle',
+                    fallback: 'أهلاً بك يا بطل! 🏋️‍♂️',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 20.sp,
@@ -855,7 +1122,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 ),
                 SizedBox(height: 10.h),
                 Text(
-                  'يقوم الكابتن حالياً بإعداد خطتك التدريبية المخصصة.\nستظهر أيام تمرينك وملفاتك الإرشادية هنا فور اعتمادها وتفعيلها.',
+                  safeTr(
+                    'workout.welcomeNoPlanDesc',
+                    fallback:
+                        'يقوم الكابتن حالياً بإعداد خطتك التدريبية المخصصة.\nستظهر أيام تمرينك وملفاتك الإرشادية هنا فور اعتمادها وتفعيلها.',
+                    context: context,
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Cairo',
@@ -875,7 +1147,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                   },
                   icon: const Icon(Icons.refresh_rounded, color: Colors.white),
                   label: Text(
-                    'تحديث الجدول',
+                    safeTr(
+                      'workout.refreshScheduleBtn',
+                      fallback: 'تحديث الجدول',
+                      context: context,
+                    ),
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       fontSize: 14.sp,
@@ -907,10 +1183,28 @@ class _WorkoutOverviewContent extends StatelessWidget {
     final nextWorkout = state.nextWorkout;
 
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (state.isFromCache)
+            WorkoutOfflineCacheBanner(onRetry: () => _reload(context)),
+          if (state.allAssignedWorkouts.length > 1) ...[
+            WorkoutDaySwitcherBar(
+              workouts: state.allAssignedWorkouts,
+              selectedIndex: state.currentDayIndex,
+              onDaySelected: (idx) {
+                context.read<WorkoutOverviewCubit>().selectWorkoutDay(
+                      state.allAssignedWorkouts[idx],
+                      idx,
+                    );
+              },
+            ),
+            SizedBox(height: 12.h),
+          ],
           // 1. بطاقة الاحتفال بإتمام التمرين
           Container(
             padding: EdgeInsets.all(20.w),
@@ -945,7 +1239,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 ),
                 SizedBox(height: 12.h),
                 Text(
-                  'عاش يا بطل! أنهيت تمرين اليوم بنجاح 💪',
+                  safeTr(
+                    'workout.allCompletedTitle',
+                    fallback: 'عاش يا بطل! أنهيت تمرين اليوم بنجاح 💪',
+                    context: context,
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Cairo',
@@ -956,7 +1254,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 ),
                 SizedBox(height: 6.h),
                 Text(
-                  'تم حفظ كافة أوزانك وعدّاتك بنجاح في سجلك الرياضي.',
+                  safeTr(
+                    'workout.allCompletedSub',
+                    fallback:
+                        'تم حفظ كافة أوزانك وعدّاتك بنجاح في سجلك الرياضي.',
+                    context: context,
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Cairo',
@@ -997,7 +1300,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                         color: Color(0xFF10B981), size: 24),
                     SizedBox(width: 8.w),
                     Text(
-                      'وضع الاستشفاء والبناء العضلي 🔋',
+                      safeTr(
+                        'workout.recoveryModeBadge',
+                        fallback: 'وضع الاستشفاء والبناء العضلي 🔋',
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 14.sp,
@@ -1022,7 +1329,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                           color: Color(0xFF10B981), size: 22),
                       SizedBox(width: 8.w),
                       Text(
-                        'متبقي: $hours ساعة و $minutes دقيقة',
+                        safeTr(
+                          'workout.remainingTimeHrsMins',
+                          fallback: 'متبقي: $hours ساعة و $minutes دقيقة',
+                          args: ['$hours', '$minutes'],
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 15.sp,
@@ -1035,7 +1347,12 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 ),
                 SizedBox(height: 12.h),
                 Text(
-                  'المدرب يجهز لك جدول يومك القادم، وسيُفتح تلقائياً فور اكتمال فترة راحة العضلات.',
+                  safeTr(
+                    'workout.recoveryDesc',
+                    fallback:
+                        'المدرب يجهز لك جدول يومك القادم، وسيُفتح تلقائياً فور اكتمال فترة راحة العضلات.',
+                    context: context,
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Cairo',
@@ -1087,7 +1404,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'تمرينك القادم في الجدول:',
+                            safeTr(
+                              'workout.nextWorkoutLabel',
+                              fallback: 'تمرينك القادم في الجدول:',
+                              context: context,
+                            ),
                             style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 11.sp,
@@ -1114,7 +1435,16 @@ class _WorkoutOverviewContent extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8.r),
                       ),
                       child: Text(
-                        'اليوم ${state.currentDayIndex + 1} من ${state.totalDaysCount}',
+                        safeTr(
+                          'workout.dayOfTotal',
+                          fallback:
+                              'اليوم ${state.currentDayIndex + 1} من ${state.totalDaysCount}',
+                          args: [
+                            '${state.currentDayIndex + 1}',
+                            '${state.totalDaysCount}',
+                          ],
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 11.sp,
@@ -1135,7 +1465,17 @@ class _WorkoutOverviewContent extends StatelessWidget {
                     SizedBox(width: 6.w),
                     Expanded(
                       child: Text(
-                        'العضلات المستهدفة: ${nextWorkout.targetMuscles.join("، ")}',
+                        safeTr(
+                          'workout.targetMusclesPrefix',
+                          fallback:
+                              'العضلات المستهدفة: ${nextWorkout.targetMuscles.join("، ")}',
+                          args: [
+                            nextWorkout.targetMuscles.join(
+                              isArabicLocale(context) ? '، ' : ', ',
+                            ),
+                          ],
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 12.sp,
@@ -1152,7 +1492,13 @@ class _WorkoutOverviewContent extends StatelessWidget {
                         size: 16, color: AppColors.newPrimaryColor),
                     SizedBox(width: 6.w),
                     Text(
-                      'عدد التمارين: ${nextWorkout.exercises.length} تمارين مخصصة',
+                      safeTr(
+                        'workout.exercisesCountCustom',
+                        fallback:
+                            'عدد التمارين: ${nextWorkout.exercises.length} تمارين مخصصة',
+                        args: ['${nextWorkout.exercises.length}'],
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12.sp,
@@ -1179,7 +1525,11 @@ class _WorkoutOverviewContent extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '💡 نصائح أساسية للاستشفاء اليوم:',
+                  safeTr(
+                    'workout.recoveryTipsTitle',
+                    fallback: '💡 نصائح أساسية للاستشفاء اليوم:',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 12.5.sp,
@@ -1189,25 +1539,46 @@ class _WorkoutOverviewContent extends StatelessWidget {
                 ),
                 SizedBox(height: 8.h),
                 Text(
-                    '💧 احرص على شرب 3 لتر ماء على مدار اليوم لترطيب الأنسجة العضلية.',
-                    style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 11.5.sp,
-                        color: Colors.grey[700])),
+                  safeTr(
+                    'workout.recoveryTipWater',
+                    fallback:
+                        '💧 احرص على شرب 3 لتر ماء على مدار اليوم لترطيب الأنسجة العضلية.',
+                    context: context,
+                  ),
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 11.5.sp,
+                    color: Colors.grey[700],
+                  ),
+                ),
                 SizedBox(height: 4.h),
                 Text(
-                    '🥩 استهلك وجبة بروتين متوازنة لدعم إعادة بناء الألياف العضلية.',
-                    style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 11.5.sp,
-                        color: Colors.grey[700])),
+                  safeTr(
+                    'workout.recoveryTipProtein',
+                    fallback:
+                        '🥩 استهلك وجبة بروتين متوازنة لدعم إعادة بناء الألياف العضلية.',
+                    context: context,
+                  ),
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 11.5.sp,
+                    color: Colors.grey[700],
+                  ),
+                ),
                 SizedBox(height: 4.h),
                 Text(
-                    '💤 احرص على النوم لمدة 7-8 ساعات لإفراز هرمون النمو الطبيعي.',
-                    style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 11.5.sp,
-                        color: Colors.grey[700])),
+                  safeTr(
+                    'workout.recoveryTipSleep',
+                    fallback:
+                        '💤 احرص على النوم لمدة 7-8 ساعات لإفراز هرمون النمو الطبيعي.',
+                    context: context,
+                  ),
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 11.5.sp,
+                    color: Colors.grey[700],
+                  ),
+                ),
               ],
             ),
           ),
@@ -1223,9 +1594,13 @@ class _WorkoutOverviewContent extends StatelessWidget {
             },
             icon: const Icon(Icons.bolt_rounded,
                 size: 18, color: AppColors.newPrimaryColor),
-            label: const Text(
-              'بدء تمرين الغد مبكراً الآن (استثنائي) ⚡',
-              style: TextStyle(
+            label: Text(
+              safeTr(
+                'workout.startEarlyBtn',
+                fallback: 'بدء تمرين الغد مبكراً الآن (استثنائي) ⚡',
+                context: context,
+              ),
+              style: const TextStyle(
                 fontFamily: 'Cairo',
                 fontWeight: FontWeight.bold,
                 color: AppColors.newPrimaryColor,
@@ -1292,7 +1667,11 @@ class _HeroMuscleCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20.r),
                 ),
                 child: Text(
-                  'نشط اليوم',
+                  safeTr(
+                    'workout.activeTodayBadge',
+                    fallback: 'نشط اليوم',
+                    context: context,
+                  ),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 11.sp,
@@ -1305,7 +1684,11 @@ class _HeroMuscleCard extends StatelessWidget {
           ),
           SizedBox(height: 10.h),
           Text(
-            'العضلات المستهدفة:',
+            safeTr(
+              'workout.targetMusclesLabel',
+              fallback: 'العضلات المستهدفة:',
+              context: context,
+            ),
             style: TextStyle(
               fontFamily: 'Cairo',
               fontSize: 12.sp,
@@ -1493,7 +1876,11 @@ class _ExerciseOverviewTile extends StatelessWidget {
                                       size: 13.sp),
                                   SizedBox(width: 3.w),
                                   Text(
-                                    'فيديو',
+                                    safeTr(
+                                      'workout.videoLabel',
+                                      fallback: 'فيديو',
+                                      context: context,
+                                    ),
                                     style: TextStyle(
                                       fontFamily: 'Cairo',
                                       fontSize: 9.5.sp,
@@ -1522,7 +1909,11 @@ class _ExerciseOverviewTile extends StatelessWidget {
                                     size: 11.sp),
                                 SizedBox(width: 3.w),
                                 Text(
-                                  'توجيه',
+                                  safeTr(
+                                    'workout.cueLabel',
+                                    fallback: 'توجيه',
+                                    context: context,
+                                  ),
                                   style: TextStyle(
                                     fontFamily: 'Cairo',
                                     fontSize: 9.sp,
@@ -1538,7 +1929,17 @@ class _ExerciseOverviewTile extends StatelessWidget {
                     ),
                     SizedBox(height: 2.h),
                     Text(
-                      '${exercise.targetSets} مجموعات × ${exercise.targetRepsRange} تكرار • RIR ${exercise.rir}',
+                      safeTr(
+                        'workout.exerciseSpecLine',
+                        fallback:
+                            '${exercise.targetSets} مجموعات × ${exercise.targetRepsRange} تكرار • RIR ${exercise.rir}',
+                        args: [
+                          '${exercise.targetSets}',
+                          exercise.targetRepsRange,
+                          '${exercise.rir}',
+                        ],
+                        context: context,
+                      ),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 11.sp,
@@ -1591,7 +1992,15 @@ class _DayIntroVideoCard extends StatelessWidget {
           onTap: () {
             HapticFeedback.mediumImpact();
             _playYoutubeVideoModal(
-                context, videoUrl, 'توجيهات الحصة: $workoutTitle');
+              context,
+              videoUrl,
+              safeTr(
+                'workout.sessionGuidanceTitle',
+                fallback: 'توجيهات الحصة: $workoutTitle',
+                args: [workoutTitle],
+                context: context,
+              ),
+            );
           },
           borderRadius: BorderRadius.circular(16.r),
           child: Padding(
@@ -1635,7 +2044,11 @@ class _DayIntroVideoCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(4.r),
                             ),
                             child: Text(
-                              'فيديو من الكابتن 🎬',
+                              safeTr(
+                                'workout.videoFromCoach',
+                                fallback: 'فيديو من الكابتن 🎬',
+                                context: context,
+                              ),
                               style: TextStyle(
                                 fontFamily: 'Cairo',
                                 fontSize: 10.sp,
@@ -1648,7 +2061,11 @@ class _DayIntroVideoCard extends StatelessWidget {
                       ),
                       SizedBox(height: 3.h),
                       Text(
-                        'شرح فلسفة وتكنيك اليوم التدريبي',
+                        safeTr(
+                          'workout.dayPhilosophy',
+                          fallback: 'شرح فلسفة وتكنيك اليوم التدريبي',
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 13.sp,
@@ -1657,7 +2074,12 @@ class _DayIntroVideoCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'اضغط هنا للمشاهدة وفهم التكنيك والتحكم بالأحمال',
+                        safeTr(
+                          'workout.tapToWatchTech',
+                          fallback:
+                              'اضغط هنا للمشاهدة وفهم التكنيك والتحكم بالأحمال',
+                          context: context,
+                        ),
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 10.5.sp,

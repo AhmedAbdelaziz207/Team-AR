@@ -51,5 +51,33 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>يحتاج التطبيق للوصول إلى الكاميرا لتصوير الوجبات أو التمرين وتحديث الصورة الشخصية</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>يحتاج التطبيق للوصول إلى معرض الصور لاختيار صور الوجبات أو خطط المتابعة أو الصورة الشخصية</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>عشان تحفظ صورة الخطة أو الملخص في معرض الصور</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>عشان تسجّل أوامرك الصوتية للمساعد الذكي وتحوّلها لخطة أو تعديل</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>عشان نحوّل كلامك لنص ونفهم الأمر اللي انت عايزه</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.thecoreapps.team_ar</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>teamar</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

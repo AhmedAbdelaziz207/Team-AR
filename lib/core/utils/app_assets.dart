@@ -20,4 +20,5 @@ class AppAssets {
   static const progressWave = "assets/images/progress_wave.png";
   static const noData = "assets/images/no_data.jpg";
   static const hungry = "assets/images/hungry.jpg";
+  static const chatBackground = "assets/images/chat_background.jpg";
 }

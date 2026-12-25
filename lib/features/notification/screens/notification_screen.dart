@@ -6,6 +6,7 @@ import '../../../core/common/notification_model.dart';
 import '../../../core/common/notification_type_enum.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_local_keys.dart';
+import '../../../core/utils/safe_tr.dart';
 import '../../../core/routing/navigation_service.dart';
 import '../logic/notification_cubit.dart';
 import '../logic/notification_state.dart';
@@ -57,7 +58,11 @@ class _NotificationScreenState extends State<NotificationScreen>
       if (mounted) {
         setState(() {
           _hasInitializationError = true;
-          _errorMessage = 'فشل في تهيئة نظام الإشعارات: ${e.toString()}';
+          _errorMessage = safeTr(
+            'notif.operationFailed',
+            fallback: 'فشل في تهيئة نظام الإشعارات: ${e.toString()}',
+            args: [e.toString()],
+          );
         });
       }
       print('Error initializing NotificationCubit: $e');
@@ -80,6 +85,7 @@ class _NotificationScreenState extends State<NotificationScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    context.locale;
 
     if (_hasInitializationError) {
       return _buildErrorScaffold();

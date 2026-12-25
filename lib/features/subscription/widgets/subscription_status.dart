@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/routing/routes.dart';
 import '../../../core/services/subscription_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/safe_tr.dart';
 import '../../home/model/user_data.dart';
 
 class SubscriptionStatusWidget extends StatelessWidget {
@@ -37,7 +38,7 @@ class SubscriptionStatusWidget extends StatelessWidget {
           margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
           padding: EdgeInsets.all(12.w),
           decoration: BoxDecoration(
-            color: _getStatusColor(status).withOpacity(0.1),
+            color: _getStatusColor(status).withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8.r),
             border: Border.all(
               color: _getStatusColor(status),
@@ -58,7 +59,7 @@ class SubscriptionStatusWidget extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _getStatusTitle(status, daysRemaining),
+                      _getStatusTitle(context, status, daysRemaining),
                       style: TextStyle(
                         fontSize: 14.sp,
                         fontWeight: FontWeight.w600,
@@ -67,7 +68,7 @@ class SubscriptionStatusWidget extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      _getStatusMessage(status, daysRemaining),
+                      _getStatusMessage(context, status, daysRemaining),
                       style: TextStyle(
                         fontSize: 12.sp,
                         color: AppColors.grey,
@@ -83,7 +84,8 @@ class SubscriptionStatusWidget extends StatelessWidget {
                     Navigator.pushNamed(context, Routes.subscriptionPlans);
                   },
                   child: Text(
-                    'تجديد',
+                    safeTr('sub.renewShort',
+                        fallback: 'تجديد', context: context),
                     style: TextStyle(
                       fontSize: 12.sp,
                       fontWeight: FontWeight.w600,
@@ -121,25 +123,45 @@ class SubscriptionStatusWidget extends StatelessWidget {
     }
   }
 
-  String _getStatusTitle(SubscriptionStatus status, int daysRemaining) {
+  String _getStatusTitle(
+      BuildContext context, SubscriptionStatus status, int daysRemaining) {
     switch (status) {
       case SubscriptionStatus.active:
-        return 'الاشتراك نشط';
+        return safeTr('sub.activeStatus',
+            fallback: 'الاشتراك نشط', context: context);
       case SubscriptionStatus.expiringSoon:
-        return 'قارب على الانتهاء';
+        return safeTr('sub.expiringSoonStatus',
+            fallback: 'قارب على الانتهاء', context: context);
       case SubscriptionStatus.expired:
-        return 'انتهى الاشتراك';
+        return safeTr('sub.expiredStatus',
+            fallback: 'انتهى الاشتراك', context: context);
     }
   }
 
-  String _getStatusMessage(SubscriptionStatus status, int daysRemaining) {
+  String _getStatusMessage(
+      BuildContext context, SubscriptionStatus status, int daysRemaining) {
     switch (status) {
       case SubscriptionStatus.active:
-        return 'متبقي $daysRemaining ${daysRemaining == 1 ? 'يوم' : 'أيام'}';
+        return daysRemaining == 1
+            ? safeTr('sub.dayLeftSingle',
+                fallback: 'متبقي $daysRemaining يوم',
+                args: ['$daysRemaining'],
+                context: context)
+            : safeTr('sub.daysLeftCount',
+                fallback: 'متبقي $daysRemaining أيام',
+                args: ['$daysRemaining'],
+                context: context);
       case SubscriptionStatus.expiringSoon:
-        return 'سينتهي خلال $daysRemaining ${daysRemaining == 1 ? 'يوم' : 'أيام'}';
+        return daysRemaining == 1
+            ? safeTr('sub.expiresInSingle',
+                fallback: 'سينتهي خلال 1 يوم', context: context)
+            : safeTr('sub.expiresInCount',
+                fallback: 'سينتهي خلال $daysRemaining أيام',
+                args: ['$daysRemaining'],
+                context: context);
       case SubscriptionStatus.expired:
-        return 'يرجى تجديد الاشتراك';
+        return safeTr('sub.pleaseRenew',
+            fallback: 'يرجى تجديد الاشتراك', context: context);
     }
   }
 }

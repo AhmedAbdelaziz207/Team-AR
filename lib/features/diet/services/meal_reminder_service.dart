@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:team_ar/core/common/notification_model.dart';
 import 'package:team_ar/core/common/notification_type_enum.dart';
 import 'package:team_ar/core/utils/meal_time_defaults.dart';
+import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/notification/services/local_notification_service.dart';
 
 class MealReminderService {
@@ -15,19 +16,19 @@ class MealReminderService {
   static String getMealTitle(int mealId) {
     switch (mealId) {
       case 1:
-        return 'الوجبة الأولى 🍳';
+        return safeTr('diet.reminderMeal1', fallback: 'الوجبة الأولى 🍳');
       case 2:
-        return 'الوجبة الثانية 🥪';
+        return safeTr('diet.reminderMeal2', fallback: 'الوجبة الثانية 🥪');
       case 3:
-        return 'الوجبة الثالثة (الغداء) 🥗';
+        return safeTr('diet.reminderMeal3', fallback: 'الوجبة الثالثة (الغداء) 🥗');
       case 4:
-        return 'الوجبة الرابعة (سناك) 🍎';
+        return safeTr('diet.reminderMeal4', fallback: 'الوجبة الرابعة (سناك) 🍎');
       case 5:
-        return 'الوجبة الخامسة (العشاء) 🍗';
+        return safeTr('diet.reminderMeal5', fallback: 'الوجبة الخامسة (العشاء) 🍗');
       case 6:
-        return 'وجبة ما قبل النوم 🥛';
+        return safeTr('diet.reminderMeal6', fallback: 'وجبة ما قبل النوم 🥛');
       default:
-        return 'وجبة اليوم 🍽️';
+        return safeTr('diet.reminderMealDefault', fallback: 'وجبة اليوم 🍽️');
     }
   }
 
@@ -110,8 +111,12 @@ class MealReminderService {
 
       final notif = NotificationModel(
         id: notifId.toString(),
-        title: 'تذكير بالوجبة 🍽️',
-        body: 'هل تناولت $mealName؟ لا تنسَ تسجيلها ومواصلة خطتك!',
+        title: safeTr('diet.reminderTitle', fallback: 'تذكير بالوجبة 🍽️'),
+        body: safeTr(
+          'diet.reminderBody',
+          args: [mealName],
+          fallback: 'هل تناولت $mealName؟ لا تنسَ تسجيلها ومواصلة خطتك!',
+        ),
         type: NotificationType.dietPlan,
         createdAt: now,
         scheduledAt: reminderDateTime,

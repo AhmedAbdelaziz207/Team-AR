@@ -9,6 +9,7 @@ import 'package:team_ar/core/common/notification_model.dart';
 import 'package:team_ar/core/common/notification_type_enum.dart';
 
 import '../utils/app_constants.dart';
+import '../utils/safe_tr.dart';
 import 'api_endpoints.dart';
 
 class SignalRService {
@@ -62,11 +63,16 @@ class SignalRService {
   Future<void> _showChatNotification(String senderId, String message) async {
     try {
       // الحصول على اسم المرسل (يمكن تنفيذ هذا بطرق مختلفة حسب هيكل التطبيق)
-      String senderName = await _getSenderName(senderId) ?? "مستخدم";
+      String senderName = await _getSenderName(senderId) ??
+          safeTr('common.member', fallback: 'مستخدم');
       
       final notification = NotificationModel(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        title: "رسالة جديدة من $senderName",
+        title: safeTr(
+          'notif.newMsgFrom',
+          fallback: 'رسالة جديدة من $senderName',
+          args: [senderName],
+        ),
         body: message,
         type: NotificationType.chatMessage,  // استخدام نوع الإشعار الجديد
         createdAt: DateTime.now(),
