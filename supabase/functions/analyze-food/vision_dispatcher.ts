@@ -44,11 +44,10 @@ export function geminiModelChain(modelScores?: Map<string, ModelAccuracyStat>): 
   const configured = (Deno.env.get("GEMINI_MODEL") ?? "").trim();
   const base = [
     configured,
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
     "gemini-flash-latest",
-    "gemini-4-hydrogen",
   ].filter((m, i, a) => m.length > 0 && a.indexOf(m) === i);
   return modelScores ? rankModelsByEmpiricalAccuracy(base, modelScores, configured) : base;
 }

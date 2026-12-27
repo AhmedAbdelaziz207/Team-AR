@@ -47,6 +47,7 @@ import '../../features/ai_assistant/data/datasources/ai_gateway_client.dart';
 import '../../features/ai_assistant/data/repositories/ai_assistant_repository_impl.dart';
 import '../../features/ai_assistant/domain/repositories/ai_assistant_repository.dart';
 import '../../features/ai_assistant/services/ai_feature_flags_service.dart';
+import '../../features/ai_assistant/services/ai_fusion_service.dart';
 
 final getIt = GetIt.instance;
 
@@ -277,6 +278,12 @@ Future<void> setupServiceLocator() async {
     );
     AiFeatureFlagsService.instance
         .attachRepository(getIt<AiAssistantRepository>());
+    getIt.registerLazySingleton<AiFusionService>(
+      () => AiFusionService(
+        getIt<AiGatewayClient>(),
+        platform: AiFeatureFlagsService.instance.platformName,
+      ),
+    );
 
     // Initialize Notification Service
     await getIt<NotificationService>().initialize();

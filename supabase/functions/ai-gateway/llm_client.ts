@@ -127,13 +127,42 @@ async function callCompat(
 
 async function dispatchOnce(prompt: string, temperature: number): Promise<LlmOutcome | LlmError> {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
+
+  // Optional primary bridge to upgraded AI-Execution-Engine v2.0 (if configured in env)
+  const engineUrl = (Deno.env.get("AI_ENGINE_BASE_URL") ?? "").trim().replace(/\/+$/, "");
+  const engineKey = (Deno.env.get("AI_ENGINE_API_KEY") ?? "").trim();
+  if (engineUrl) {
+    try {
+      const resp = await fetchTimed(`${engineUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(engineKey ? { Authorization: `Bearer ${engineKey}` } : {}),
+        },
+        body: JSON.stringify({
+          model: "arabic_coaching",
+          temperature,
+          response_format: { type: "json_object" },
+          messages: [{ role: "user", content: `${prompt}\n\nReturn ONLY a valid JSON object.` }],
+        }),
+      }, deadline);
+      if (resp.ok) {
+        const j = await resp.json();
+        const parsed = extractJsonObject(String(j?.choices?.[0]?.message?.content ?? ""));
+        if (parsed) return { ok: true, data: parsed, provider: "gemini", model: String(j?.model ?? "engine-v2") };
+      }
+    } catch {
+      // Seamless failover to direct 15-key fleet below
+    }
+  }
+
   const chain: Array<{ provider: ProviderId; model: string; url?: string; headers?: Record<string, string> }> = [
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "gemini", model: "gemini-2.0-flash" },
     { provider: "groq", model: "llama-3.3-70b-versatile", url: "https://api.groq.com/openai/v1/chat/completions" },
     {
       provider: "openrouter",
-      model: "google/gemini-2.0-flash-exp:free",
+      model: "openrouter/free",
       url: "https://openrouter.ai/api/v1/chat/completions",
       headers: { "HTTP-Referer": "https://team-ar.app", "X-Title": "Team-AR AI Gateway" },
     },

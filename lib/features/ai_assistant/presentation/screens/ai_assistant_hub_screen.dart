@@ -15,6 +15,7 @@ import 'package:team_ar/features/ai_assistant/presentation/screens/ai_chat_tab.d
 import 'package:team_ar/features/ai_assistant/presentation/screens/ai_insights_tab.dart';
 import 'package:team_ar/features/ai_assistant/presentation/screens/ai_plans_tab.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_reminder_schedule_dialog.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_submit_change_request_dialog.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/sections/ai_status_states.dart';
 import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 import 'package:team_ar/features/ai_assistant/services/ai_voice_service.dart';
@@ -111,6 +112,28 @@ class _AiAssistantHubScreenState extends State<AiAssistantHubScreen> {
                 ),
               ),
               actions: [
+                if (widget.isCoach)
+                  IconButton(
+                    tooltip: 'مراجعة الـ 60 ثانية وبصمة الكابتن',
+                    icon: const Icon(Icons.fact_check_outlined),
+                    onPressed: () => Navigator.pushNamed(
+                      ctx,
+                      Routes.aiCoachDnaAndTriage,
+                      arguments: {
+                        'coachId': widget.coachId,
+                        'trainees': widget.trainees,
+                      },
+                    ),
+                  ),
+                if (!widget.isCoach)
+                  IconButton(
+                    tooltip: 'إرسال طلب تعديل للكابتن',
+                    icon: const Icon(Icons.edit_note_rounded),
+                    onPressed: () => showAiSubmitChangeRequestDialog(
+                      ctx,
+                      coachId: widget.coachId,
+                    ),
+                  ),
                 if (canFaqManage)
                   IconButton(
                     tooltip: 'إدارة الأسئلة المعتمدة',

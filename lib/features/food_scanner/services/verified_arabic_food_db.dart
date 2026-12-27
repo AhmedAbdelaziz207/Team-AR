@@ -1,4 +1,5 @@
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
+import 'package:team_ar/features/food_scanner/services/verified_egyptian_dishes_catalog.dart';
 import 'package:team_ar/features/manage_meals_screen/model/meal_model.dart';
 
 /// Verified per-100g food or drink item in the offline Egyptian/Arab & Sports DB.
@@ -130,6 +131,10 @@ class VerifiedFoodEntry {
       coachTipAr: isPureWater
           ? 'الالتزام بالمياه يرفع الأداء الرياضي والحرق طوال اليوم.'
           : 'يمكنك تعديل الجرامات بدقة من قسم المكونات لمطابقة ميزان المطبخ 100%.',
+      quickAdjustments: VerifiedEgyptianDishesCatalog.buildHiddenCalorieChips(
+        nameAr,
+        isDrink: isDrink,
+      ),
       items: [toScannedItem(grams)],
       scannedAt: now,
     );
@@ -141,6 +146,11 @@ class VerifiedArabicFoodDb {
   VerifiedArabicFoodDb._();
 
   static const List<VerifiedFoodEntry> entries = [
+    ..._coreEntries,
+    ...VerifiedEgyptianDishesCatalog.entries,
+  ];
+
+  static const List<VerifiedFoodEntry> _coreEntries = [
     // Proteins
     VerifiedFoodEntry(id: 'chicken_grilled', nameAr: 'صدر دجاج مشوي (بدون جلد)', nameEn: 'Grilled Chicken Breast', categoryAr: 'بروتين', defaultServingG: 150, servingHintAr: '150 جم مطبوخ', kcalPer100: 165, proteinPer100: 31, carbsPer100: 0, fatsPer100: 3.6, sodiumMgPer100: 74),
     VerifiedFoodEntry(id: 'chicken_fried', nameAr: 'بانيه / دجاج مقلي', nameEn: 'Fried Breaded Chicken', categoryAr: 'بروتين', defaultServingG: 150, servingHintAr: 'قطعتان متوسطتان', kcalPer100: 265, proteinPer100: 23, carbsPer100: 14, fatsPer100: 13, processingLevel: ProcessingLevel.minimallyProcessed),

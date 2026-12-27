@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_models.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/cards/ai_evidence_badge_row.dart';
 
 /// Feature 10: Week-over-week comparison card showing raw SQL numbers alongside insight.
 class AiWeekComparisonCard extends StatelessWidget {
@@ -65,6 +66,10 @@ class AiWeekComparisonCard extends StatelessWidget {
               color: AppColors.primaryColor,
             ),
           ),
+          if (data.evidence != null) ...[
+            SizedBox(height: 8.h),
+            AiEvidenceBadgeRow(evidence: data.evidence!),
+          ],
         ],
       ),
     );

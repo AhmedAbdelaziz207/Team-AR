@@ -1,5 +1,6 @@
 // Pure Dart domain models for all 17 Team-AR AI Assistant features.
 // Zero Flutter imports, zero mutable fields, strict typing.
+import 'package:team_ar/features/ai_assistant/domain/entities/ai_fusion_models.dart';
 
 /// Deterministic functional result wrapper avoiding unchecked exception bubbling.
 sealed class AiResult<T> {
@@ -104,6 +105,7 @@ class AiTraineeStatusData {
   final String focusArea;
   final String definitionNote;
   final String periodLabel;
+  final AiEvidenceEnvelopeData? evidence;
 
   const AiTraineeStatusData({
     required this.traineeId,
@@ -116,6 +118,7 @@ class AiTraineeStatusData {
     required this.focusArea,
     required this.definitionNote,
     required this.periodLabel,
+    this.evidence,
   });
 
   factory AiTraineeStatusData.fromJson(Map<String, Object?> json) =>
@@ -131,6 +134,11 @@ class AiTraineeStatusData {
         definitionNote: json['definition_note']?.toString() ??
             'الالتزام = تمارين مكتملة ÷ مخططة في آخر 4 أسابيع',
         periodLabel: json['period_label']?.toString() ?? 'آخر 4 أسابيع',
+        evidence: json['evidence'] is Map
+            ? AiEvidenceEnvelopeData.fromJson(
+                Map<String, Object?>.from(json['evidence'] as Map),
+              )
+            : null,
       );
 }
 
@@ -140,6 +148,7 @@ class AiPriorityAlertItem {
   final String severity;
   final int daysInactive;
   final String reason;
+  final AiEvidenceEnvelopeData? evidence;
 
   const AiPriorityAlertItem({
     required this.traineeId,
@@ -147,6 +156,7 @@ class AiPriorityAlertItem {
     required this.severity,
     required this.daysInactive,
     required this.reason,
+    this.evidence,
   });
 
   bool get isHigh => severity == 'high';
@@ -158,6 +168,11 @@ class AiPriorityAlertItem {
         severity: json['severity']?.toString() ?? 'medium',
         daysInactive: (json['days_inactive'] as num?)?.toInt() ?? 0,
         reason: json['reason']?.toString() ?? '',
+        evidence: json['evidence'] is Map
+            ? AiEvidenceEnvelopeData.fromJson(
+                Map<String, Object?>.from(json['evidence'] as Map),
+              )
+            : null,
       );
 }
 
@@ -201,6 +216,7 @@ class AiWeekComparisonData {
   final int currentMeals;
   final int previousMeals;
   final String insightLine;
+  final AiEvidenceEnvelopeData? evidence;
 
   const AiWeekComparisonData({
     required this.hasEnoughData,
@@ -210,6 +226,7 @@ class AiWeekComparisonData {
     required this.currentMeals,
     required this.previousMeals,
     required this.insightLine,
+    this.evidence,
   });
 
   factory AiWeekComparisonData.fromJson(Map<String, Object?> json) =>
@@ -221,6 +238,11 @@ class AiWeekComparisonData {
         currentMeals: (json['current_meals'] as num?)?.toInt() ?? 0,
         previousMeals: (json['previous_meals'] as num?)?.toInt() ?? 0,
         insightLine: json['insight_line']?.toString() ?? '',
+        evidence: json['evidence'] is Map
+            ? AiEvidenceEnvelopeData.fromJson(
+                Map<String, Object?>.from(json['evidence'] as Map),
+              )
+            : null,
       );
 }
 

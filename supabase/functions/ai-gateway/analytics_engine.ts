@@ -1,8 +1,20 @@
-// 100% Deterministic SQL/TS analytics (Features 7, 8, 9, 10, 15).
+// 100% Deterministic SQL/TS analytics with Mandatory Evidence Envelopes (Features 7, 8, 9, 10, 15).
 // Hard rule: NEVER ask an LLM to calculate adherence %, deltas, or run free-form SQL.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import type { AiConfigRow } from "./config_and_audit.ts";
+
+export interface EvidenceEnvelope {
+  period_days: number;
+  data_points_count: number;
+  metrics_used: string[];
+  confidence: "high" | "medium" | "low";
+  limitations: string;
+  is_insufficient_data: boolean;
+  workouts_7d: number;
+  workouts_28d: number;
+  meals_logged_7d: number;
+}
 
 function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString();
@@ -15,30 +27,35 @@ export async function computeTraineeStatus(
   cfg: AiConfigRow,
 ) {
   let completedWorkouts = 0;
+  let workouts7d = 0;
+  let meals7d = 0;
   let plannedWorkouts = 16;
   let lastLogAt: string | null = null;
+  let rawLogRows = 0;
 
   if (db) {
-    const since = isoDaysAgo(28);
-    const { data: logs } = await db
-      .from("exercise_logs")
-      .select("created_at")
-      .eq("trainee_id", traineeId)
-      .gte("created_at", since)
-      .order("created_at", { ascending: false });
-    const distinctDays = new Set<string>();
+    const since28 = isoDaysAgo(28);
+    const since7 = isoDaysAgo(7);
+    const [{ data: logs }, { data: workouts }, { data: meals }] = await Promise.all([
+      db.from("exercise_logs").select("created_at").eq("trainee_id", traineeId).gte("created_at", since28).order("created_at", { ascending: false }),
+      db.from("workouts").select("id").eq("trainee_id", traineeId),
+      db.from("trainee_meal_logs").select("logged_at").eq("trainee_id", traineeId).eq("is_consumed", true).gte("logged_at", since7),
+    ]);
+
+    rawLogRows = (logs ?? []).length;
+    const distinct28 = new Set<string>();
+    const distinct7 = new Set<string>();
     for (const row of logs ?? []) {
       const ts = String(row.created_at ?? "");
       if (!ts) continue;
       if (!lastLogAt) lastLogAt = ts;
-      distinctDays.add(ts.slice(0, 10));
+      const day = ts.slice(0, 10);
+      distinct28.add(day);
+      if (ts >= since7) distinct7.add(day);
     }
-    completedWorkouts = distinctDays.size;
-
-    const { data: workouts } = await db
-      .from("workouts")
-      .select("id")
-      .eq("trainee_id", traineeId);
+    completedWorkouts = distinct28.size;
+    workouts7d = distinct7.size;
+    meals7d = (meals ?? []).length;
     if ((workouts ?? []).length > 0) plannedWorkouts = Math.max((workouts ?? []).length * 4, 4);
   }
 
@@ -53,6 +70,23 @@ export async function computeTraineeStatus(
     ? "الالتزام بأيام التمرين الأسبوعية"
     : "تطوير الأوزان وجودة الاستشفاء";
 
+  const totalPoints = completedWorkouts + meals7d;
+  const evidence: EvidenceEnvelope = {
+    period_days: 28,
+    data_points_count: totalPoints,
+    metrics_used: ["exercise_logs", "workouts", "trainee_meal_logs"],
+    confidence: totalPoints >= 8 ? "high" : totalPoints >= 3 ? "medium" : "low",
+    limitations: totalPoints < 3
+      ? "البيانات المسجلة أقل من 3 نقاط؛ لا يمكن الحكم على ثبات المستوى بعد."
+      : rawLogRows > 0 && meals7d === 0
+      ? "لم يسجل المتدرب وجبات خلال آخر 7 أيام."
+      : "",
+    is_insufficient_data: totalPoints < 2,
+    workouts_7d: workouts7d,
+    workouts_28d: completedWorkouts,
+    meals_logged_7d: meals7d,
+  };
+
   return {
     trainee_id: traineeId,
     trainee_name: traineeName,
@@ -64,6 +98,7 @@ export async function computeTraineeStatus(
     focus_area: focusArea,
     definition_note: "الالتزام = تمارين مكتملة ÷ مخططة في آخر 4 أسابيع",
     period_label: "آخر 4 أسابيع",
+    evidence,
   };
 }
 
@@ -82,6 +117,7 @@ export async function computePriorityAlerts(
         severity: "high",
         days_inactive: status.days_inactive,
         reason: `متوقف عن تسجيل التمارين منذ ${status.days_inactive >= 99 ? "فترة" : `${status.days_inactive} أيام`}`,
+        evidence: status.evidence,
       });
     } else if (status.days_inactive >= cfg.medium_risk_days || status.adherence_pct < 50) {
       alerts.push({
@@ -92,6 +128,7 @@ export async function computePriorityAlerts(
         reason: status.days_inactive >= cfg.medium_risk_days
           ? `غياب ${status.days_inactive} أيام عن آخر تمرين`
           : `نسبة الالتزام ${status.adherence_pct}% في آخر 4 أسابيع`,
+        evidence: status.evidence,
       });
     }
   }
@@ -126,7 +163,19 @@ export async function computeWeekComparison(
   const pw = new Set((prevW ?? []).map((r) => String(r.created_at).slice(0, 10))).size;
   const cm = (currM ?? []).length;
   const pm = (prevM ?? []).length;
-  const hasEnough = (cw + pw + cm + pm) >= 2;
+  const totalPoints = cw + pw + cm + pm;
+  const hasEnough = totalPoints >= 2;
+  const evidence: EvidenceEnvelope = {
+    period_days: 14,
+    data_points_count: totalPoints,
+    metrics_used: ["exercise_logs", "trainee_meal_logs"],
+    confidence: totalPoints >= 6 ? "high" : totalPoints >= 2 ? "medium" : "low",
+    limitations: hasEnough ? "" : "البيانات المسجلة أقل من أسبوع مقارنة كامل.",
+    is_insufficient_data: !hasEnough,
+    workouts_7d: cw,
+    workouts_28d: cw + pw,
+    meals_logged_7d: cm,
+  };
   if (!hasEnough) {
     return {
       has_enough_data: false,
@@ -136,6 +185,7 @@ export async function computeWeekComparison(
       current_meals: cm,
       previous_meals: pm,
       insight_line: "أكمل أسبوعاً من التسجيل لعرض الفرق بدقة.",
+      evidence,
     };
   }
   const diffW = cw - pw;
@@ -152,6 +202,7 @@ export async function computeWeekComparison(
     current_meals: cm,
     previous_meals: pm,
     insight_line: insight,
+    evidence,
   };
 }
 
@@ -168,63 +219,23 @@ export async function executeMetricTool(
 
   switch (tool) {
     case "count_new_trainees":
-      return {
-        tool,
-        value: String(safeNum(coachStats.new_trainees)),
-        label_ar: "متدربون جدد",
-        source: "قائمة المتدربين الموثقة",
-        period: `من ${monthStart} حتى ${today}`,
-      };
+      return { tool, value: String(safeNum(coachStats.new_trainees)), label_ar: "متدربون جدد", source: "قائمة المتدربين الموثقة", period: `من ${monthStart} حتى ${today}` };
     case "count_active_trainees":
-      return {
-        tool,
-        value: String(safeNum(coachStats.active_trainees)),
-        label_ar: "متدربون نشطون",
-        source: "سجل الاشتراكات",
-        period: `حتى ${today}`,
-      };
+      return { tool, value: String(safeNum(coachStats.active_trainees)), label_ar: "متدربون نشطون", source: "سجل الاشتراكات", period: `حتى ${today}` };
     case "revenue_this_month":
-      return {
-        tool,
-        value: `${safeNum(coachStats.revenue_this_month).toFixed(0)} ج.م`,
-        label_ar: "إجمالي اشتراكات الشهر",
-        source: "سجل المدفوعات",
-        period: `من ${monthStart} حتى ${today}`,
-      };
+      return { tool, value: `${safeNum(coachStats.revenue_this_month).toFixed(0)} ج.م`, label_ar: "إجمالي اشتراكات الشهر", source: "سجل المدفوعات", period: `من ${monthStart} حتى ${today}` };
     case "expiring_soon_trainees":
-      return {
-        tool,
-        value: String(safeNum(coachStats.expiring_soon)),
-        label_ar: "اشتراكات قريبة الانتهاء",
-        source: "متابعة الاشتراكات",
-        period: "خلال الأيام القادمة",
-      };
+      return { tool, value: String(safeNum(coachStats.expiring_soon)), label_ar: "اشتراكات قريبة الانتهاء", source: "متابعة الاشتراكات", period: "خلال الأيام القادمة" };
     case "inactive_trainees": {
       let count = safeNum(coachStats.inactive_trainees);
       if (db && count === 0) {
-        const { count: c } = await db
-          .from("ai_reminders_queue")
-          .select("id", { count: "exact", head: true })
-          .eq("reminder_type", "inactivity")
-          .eq("status", "scheduled");
+        const { count: c } = await db.from("ai_reminders_queue").select("id", { count: "exact", head: true }).eq("reminder_type", "inactivity").eq("status", "scheduled");
         count = c ?? 0;
       }
-      return {
-        tool,
-        value: String(count),
-        label_ar: "متدربون متوقفون مؤقتاً",
-        source: "سجل التمارين",
-        period: "آخر 7 أيام",
-      };
+      return { tool, value: String(count), label_ar: "متدربون متوقفون مؤقتاً", source: "سجل التمارين", period: "آخر 7 أيام" };
     }
     case "pending_checkins":
-      return {
-        tool,
-        value: String(safeNum(coachStats.pending_checkins)),
-        label_ar: "متابعات (Check-in) معلّقة",
-        source: "نظام المتابعة",
-        period: `حتى ${today}`,
-      };
+      return { tool, value: String(safeNum(coachStats.pending_checkins)), label_ar: "متابعات (Check-in) معلّقة", source: "نظام المتابعة", period: `حتى ${today}` };
     default:
       return null;
   }

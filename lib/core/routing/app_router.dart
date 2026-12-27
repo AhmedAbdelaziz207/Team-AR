@@ -69,9 +69,12 @@ import 'package:team_ar/features/food_scanner/logic/food_scanner_cubit.dart';
 import 'package:team_ar/features/food_scanner/ui/food_scanner_screen.dart';
 import 'package:team_ar/features/ai_assistant/domain/repositories/ai_assistant_repository.dart';
 import 'package:team_ar/features/ai_assistant/presentation/cubits/ai_faq_cubit.dart';
+import 'package:team_ar/features/ai_assistant/presentation/cubits/ai_fusion_cubit.dart';
 import 'package:team_ar/features/ai_assistant/presentation/screens/ai_assistant_hub_screen.dart';
+import 'package:team_ar/features/ai_assistant/presentation/screens/ai_coach_dna_and_triage_screen.dart';
 import 'package:team_ar/features/ai_assistant/presentation/screens/ai_faq_manager_screen.dart';
 import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
+import 'package:team_ar/features/ai_assistant/services/ai_fusion_service.dart';
 
 class AppRouter {
   static Route<dynamic>? onGenerateRoute(RouteSettings? settings) {
@@ -475,6 +478,30 @@ class AppRouter {
           builder: (context) => BlocProvider(
             create: (_) => AiFaqCubit(getIt<AiAssistantRepository>()),
             child: AiFaqManagerScreen(coachId: coachId),
+          ),
+        );
+
+      case Routes.aiCoachDnaAndTriage:
+        final args = settings?.arguments is Map
+            ? Map<String, Object?>.from(settings!.arguments as Map)
+            : const <String, Object?>{};
+        final coachId = args['coachId']?.toString() ??
+            AiFeatureFlagsService.instance.currentUserId ??
+            '';
+        final rawTrainees = args['trainees'];
+        final trainees = rawTrainees is List
+            ? rawTrainees
+                .whereType<Map>()
+                .map((m) => m.map((k, v) => MapEntry('$k', '${v ?? ''}')))
+                .toList()
+            : const <Map<String, String>>[];
+        return MaterialPageRoute(
+          builder: (context) => BlocProvider(
+            create: (_) => AiFusionCubit(getIt<AiFusionService>()),
+            child: AiCoachDnaAndTriageScreen(
+              coachId: coachId,
+              trainees: trainees,
+            ),
           ),
         );
 

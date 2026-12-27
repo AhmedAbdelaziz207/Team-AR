@@ -63,4 +63,5 @@ class Routes {
   // Pre-baked AI Assistant routes (unreachable while remote flags are OFF)
   static const String aiAssistantHub = '/aiAssistantHub';
   static const String aiFaqManager = '/aiFaqManager';
+  static const String aiCoachDnaAndTriage = '/aiCoachDnaAndTriage';
 }

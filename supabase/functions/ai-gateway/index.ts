@@ -26,6 +26,13 @@ import {
   undoRevision,
 } from "./plans_engine.ts";
 import {
+  buildFridayTriageDeck,
+  computeMacroRescue,
+  explainExerciseForTrainee,
+  handleChangeRequests,
+  handleCoachDnaRules,
+} from "./fusion_engine.ts";
+import {
   buildAlternativesRankPrompt,
   buildFaqRephrasePrompt,
   buildGeneralChatPrompt,
@@ -73,6 +80,15 @@ const FLAG_FOR_ACTION: Record<string, string> = {
   "faqs/list": "ai_faq_auto_reply",
   "faqs/upsert": "ai_faq_auto_reply",
   "faqs/delete": "ai_faq_auto_reply",
+  "trainee/explain-exercise": "ai_exercise_alternatives",
+  "change-requests/submit": "ai_faq_auto_reply",
+  "change-requests/list": "ai_priority_alerts",
+  "change-requests/resolve": "ai_priority_alerts",
+  "coach-dna/list": "ai_tone_adaptation",
+  "coach-dna/upsert": "ai_tone_adaptation",
+  "coach-dna/decide": "ai_tone_adaptation",
+  "nutrition/macro-rescue": "ai_plan_nutrition",
+  "coach/friday-triage": "ai_weekly_summary",
 };
 
 serve(async (req) => {
@@ -400,6 +416,47 @@ serve(async (req) => {
         return json({ ok: true, id: data?.id ?? null, status: "scheduled" });
       }
       return json({ ok: true, id: null, status: "scheduled" });
+    }
+
+    // Team-AR x KORVIA AI 2.5 Fusion Endpoints
+    if (action === "nutrition/macro-rescue") {
+      return json(await computeMacroRescue(db, {
+        remainingCalories: Number(body.remainingCalories ?? 450),
+        remainingProteinG: Number(body.remainingProteinG ?? 35),
+      }));
+    }
+    if (action === "trainee/explain-exercise") {
+      return json(await explainExerciseForTrainee({
+        exerciseName: String(body.exerciseName ?? ""),
+        targetSets: Number(body.targetSets ?? 3),
+        targetReps: String(body.targetReps ?? "10-12"),
+        tempo: String(body.tempo ?? "3-1-2"),
+        rir: Number(body.rir ?? 2),
+        coachTip: String(body.coachTip ?? ""),
+        question: body.question ? String(body.question) : undefined,
+      }));
+    }
+    if (action === "change-requests/submit") {
+      return json(await handleChangeRequests(db, "submit", body, userId));
+    }
+    if (action === "change-requests/list") {
+      return json(await handleChangeRequests(db, "list", body, userId));
+    }
+    if (action === "change-requests/resolve") {
+      return json(await handleChangeRequests(db, "resolve", body, userId));
+    }
+    if (action === "coach-dna/list") {
+      return json(await handleCoachDnaRules(db, "list", body, String(body.coachId ?? userId)));
+    }
+    if (action === "coach-dna/upsert") {
+      return json(await handleCoachDnaRules(db, "upsert", body, String(body.coachId ?? userId)));
+    }
+    if (action === "coach-dna/decide") {
+      return json(await handleCoachDnaRules(db, "decide", body, String(body.coachId ?? userId)));
+    }
+    if (action === "coach/friday-triage") {
+      const trainees = Array.isArray(body.trainees) ? body.trainees as Array<{ id: string; name: string }> : [];
+      return json(await buildFridayTriageDeck(db, String(body.coachId ?? userId), trainees, cfg));
     }
 
     return json({ error: "unknown_action" }, 404);

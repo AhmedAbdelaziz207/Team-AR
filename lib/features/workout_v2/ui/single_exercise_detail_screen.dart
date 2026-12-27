@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/config/ai_feature_flags_config.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_exercise_alternatives_sheet.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_exercise_explainer_sheet.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/sections/ai_feature_gate.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
@@ -145,16 +146,33 @@ class _SingleExerciseContentState extends State<_SingleExerciseContent> {
                         flag: AiFeatureFlag.exerciseAlternatives,
                         builder: (ctx) => Padding(
                           padding: EdgeInsets.only(top: 10.h),
-                          child: OutlinedButton.icon(
-                            onPressed: () => showAiExerciseAlternativesSheet(
-                              ctx,
-                              exerciseName: ex.name,
-                            ),
-                            icon: const Icon(Icons.swap_horiz_rounded),
-                            label: const Text(
-                              'مفيش أدوات؟ اقترح بديل للتمرين',
-                              style: TextStyle(fontFamily: 'Cairo'),
-                            ),
+                          child: Wrap(
+                            spacing: 8.w,
+                            runSpacing: 6.h,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => showAiExerciseAlternativesSheet(
+                                  ctx,
+                                  exerciseName: ex.name,
+                                ),
+                                icon: const Icon(Icons.swap_horiz_rounded),
+                                label: const Text(
+                                  'مفيش أدوات؟ بديل للتمرين',
+                                  style: TextStyle(fontFamily: 'Cairo'),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => showAiExerciseExplainerSheet(
+                                  ctx,
+                                  exercise: ex,
+                                ),
+                                icon: const Icon(Icons.menu_book_outlined),
+                                label: const Text(
+                                  'اشرح التكنيك وملاحظة الكابتن',
+                                  style: TextStyle(fontFamily: 'Cairo'),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

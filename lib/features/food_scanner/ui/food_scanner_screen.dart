@@ -13,7 +13,9 @@ import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 import 'package:team_ar/features/food_scanner/widgets/cards/scanned_meal_history_card.dart';
 import 'package:team_ar/features/food_scanner/widgets/cards/scanner_theme_tokens.dart';
 import 'package:team_ar/features/food_scanner/widgets/dialogs/barcode_scanner_sheet.dart';
+import 'package:team_ar/features/food_scanner/widgets/dialogs/macro_rescue_sheet.dart';
 import 'package:team_ar/features/food_scanner/widgets/dialogs/verified_food_search_sheet.dart';
+import 'package:team_ar/features/food_scanner/widgets/sections/habitual_and_rescue_bar.dart';
 import 'package:team_ar/features/food_scanner/widgets/sections/nutrition_result_section.dart';
 import 'package:team_ar/features/food_scanner/widgets/sections/scanner_capture_section.dart';
 import 'package:team_ar/features/food_scanner/widgets/sections/scanner_status_sections.dart';
@@ -177,6 +179,36 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
                   quota: state.quota,
                   onQuickWaterTap: _logQuickWater,
                 ),
+                if (state is FoodScannerIdle) ...[
+                  SizedBox(height: 10.h),
+                  HabitualAndRescueBar(
+                    history: state.history,
+                    isDisabled: isAnalyzing,
+                    onRepeatHabitualTap: (meal) async {
+                      await cubit.repeatHistoryMeal(meal);
+                      if (!mounted) return;
+                      _showSnack('تم تسجيل «${meal.mealNameAr}» بلمسة واحدة مجاناً ⚡');
+                    },
+                    onMacroRescueTap: () async {
+                      final picked = await showMacroRescueSheet(
+                        context: context,
+                        todayTotals: state.todayTotals,
+                        dietContext: state.dietContext,
+                      );
+                      if (picked == null || !mounted) return;
+                      await cubit.logFromVerifiedFood(
+                        picked.primaryEntry,
+                        picked.primaryGrams,
+                      );
+                      if (picked.sideEntry != null && picked.sideGrams > 0 && mounted) {
+                        await cubit.addIngredientToCurrentScan(
+                          picked.sideEntry!,
+                          picked.sideGrams,
+                        );
+                      }
+                    },
+                  ),
+                ],
                 SizedBox(height: 12.h),
                 ScannerCaptureSection(
                   selectedMode: state.selectedMode,
