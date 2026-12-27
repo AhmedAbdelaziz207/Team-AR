@@ -78,6 +78,23 @@ abstract interface class AiAssistantRepository {
     required List<String> restrictions,
   });
 
+  Future<AiResult<AiActivePlansContext>> getActivePlans({
+    required String coachId,
+    required String traineeId,
+  });
+
+  Future<AiResult<AiPlanDiffRevision>> commitWorkoutDraft({
+    required String coachId,
+    required String traineeId,
+    required AiWorkoutPlanDraft draft,
+  });
+
+  Future<AiResult<AiPlanDiffRevision>> commitNutritionDraft({
+    required String coachId,
+    required String traineeId,
+    required AiNutritionPlanDraft draft,
+  });
+
   Future<AiResult<AiPlanDiffRevision>> previewPlanEdit({
     required String coachId,
     required String traineeId,

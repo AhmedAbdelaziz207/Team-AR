@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_fusion_models.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_models.dart';
+import 'package:team_ar/features/ai_assistant/domain/entities/ai_plan_models.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 import 'package:team_ar/features/food_scanner/models/trainee_diet_context.dart';
 import 'package:team_ar/features/food_scanner/services/macro_rescue_service.dart';
@@ -125,7 +126,7 @@ void main() {
       expect(active.isAutoProposed, isFalse);
     });
 
-    test('Friday Triage Card parses pending requests and evidence', () {
+    test('Friday Triage Card parses pending requests, meal scans, and evidence', () {
       final card = AiFridayTriageCardData.fromJson({
         'trainee_id': 't_2',
         'trainee_name': 'محمود',
@@ -133,6 +134,8 @@ void main() {
         'days_inactive': 5,
         'level_label': 'متوسط',
         'focus_area': 'الاستمرارية',
+        'scanned_meals_7d': 6,
+        'off_plan_meals_7d': 2,
         'draft_coach_message': 'طمّني عليك يا محمود',
         'evidence': {'period_days': 28, 'data_points_count': 6, 'confidence': 'medium'},
         'pending_requests': [
@@ -149,7 +152,61 @@ void main() {
       });
       expect(card.pendingRequests.length, 1);
       expect(card.pendingRequests.first.requestType, 'workout_swap');
+      expect(card.scannedMeals7d, 6);
+      expect(card.offPlanMeals7d, 2);
       expect(card.evidence!.confidenceLabelAr, 'دليل متوسط');
+    });
+
+    test('AiActivePlansContext and draft serialization round-trip cleanly', () {
+      final ctx = AiActivePlansContext.fromJson({
+        'diet_plan': {
+          'id': 'diet_123',
+          'plan_type': 'تخسيس',
+          'target_calories': 2100,
+          'target_protein': 160,
+          'target_carbs': 210,
+          'target_fats': 60,
+        },
+        'workouts': [
+          {'id': 'w_1', 'title': 'اليوم 1 - صدر', 'exercise_count': 5},
+        ],
+      });
+      expect(ctx.hasAnyPlan, isTrue);
+      expect(ctx.dietPlan!.id, 'diet_123');
+      expect(ctx.dietPlan!.toSnapshot()['target_calories'], 2100);
+      expect(ctx.workouts.first.exerciseCount, 5);
+
+      const workoutDraft = AiWorkoutPlanDraft(
+        status: 'draft',
+        title: 'خطة 3 أيام',
+        days: [
+          AiWorkoutDayDraft(
+            dayName: 'اليوم 1',
+            exercises: [
+              AiCatalogExercise(
+                id: 'ex_1',
+                nameAr: 'ضغط دمبل',
+                primaryMuscle: 'chest',
+                equipment: 'dumbbell',
+              ),
+            ],
+          ),
+        ],
+      );
+      expect((workoutDraft.toJson()['days'] as List).length, 1);
+
+      const dietDraft = AiNutritionPlanDraft(
+        goal: 'تخسيس',
+        targetCalories: 2000,
+        targetProteinG: 150,
+        targetCarbsG: 190,
+        targetFatG: 55,
+        disclaimerAr: 'تنبيه',
+        meals: [
+          AiNutritionMealDraft(title: 'الفطار', items: ['بيض مسلوق']),
+        ],
+      );
+      expect(dietDraft.toJson()['targetCalories'], 2000);
     });
   });
 }

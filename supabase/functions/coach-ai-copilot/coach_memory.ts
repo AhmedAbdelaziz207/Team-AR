@@ -206,6 +206,25 @@ export async function recordWelcomeSent(
   }
 }
 
+export async function getActiveCoachDnaRules(coachId: string): Promise<string[]> {
+  const c = cfg();
+  if (!c || !coachId) return [];
+  try {
+    const r = await fetch(
+      `${c.url}/rest/v1/ai_coach_dna_rules?coach_id=eq.${encodeURIComponent(coachId)}&status=eq.active&select=rule_text&order=updated_at.desc&limit=10`,
+      { headers: hdr(c.key) },
+    );
+    if (!r.ok) return [];
+    const rows = await r.json();
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .map((row: Record<string, unknown>) => String(row.rule_text ?? "").trim())
+      .filter((t) => t.length > 0);
+  } catch {
+    return [];
+  }
+}
+
 export async function recordReplySelection(payload: {
   coachId: string;
   traineeId: string;

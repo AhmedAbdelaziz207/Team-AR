@@ -145,17 +145,56 @@ export async function applyRevision(db: SupabaseClient | null, revisionId: strin
     .eq("coach_id", coachId)
     .maybeSingle();
   if (!rev) return { ok: false, error: "revision_not_found" };
+  const next = (rev.new_snapshot ?? {}) as Record<string, unknown>;
+
   if (rev.plan_type === "nutrition" && rev.plan_id) {
-    const nextCalories = Number((rev.new_snapshot as Record<string, unknown>)?.target_calories);
-    if (nextCalories > 0) {
-      await db.from("diet_plans").update({ target_calories: nextCalories }).eq("id", rev.plan_id);
+    const patch: Record<string, unknown> = {};
+    if (Number(next.target_calories) > 0) patch.target_calories = Number(next.target_calories);
+    if (Number(next.target_protein) > 0) patch.target_protein = Number(next.target_protein);
+    if (Number(next.target_carbs) > 0) patch.target_carbs = Number(next.target_carbs);
+    if (Number(next.target_fats) > 0) patch.target_fats = Number(next.target_fats);
+    if (typeof next.note === "string" && next.note.trim()) patch.coach_instructions = next.note.trim();
+    if (Object.keys(patch).length > 0) {
+      await db.from("diet_plans").update(patch).eq("id", rev.plan_id);
+    }
+  } else if (rev.plan_type === "workout" && rev.trainee_id) {
+    if (next.add_rest_day === true) {
+      const { data: inserted } = await db
+        .from("workouts")
+        .insert({
+          coach_id: coachId,
+          trainee_id: rev.trainee_id,
+          title: String(next.rest_title ?? "يوم راحة واستشفاء"),
+          target_muscles: ["__REST_DAY__", ...(typeof next.note === "string" && next.note.trim() ? [`__REST_NOTE__:${next.note.trim()}`] : [])],
+          created_at: new Date().toISOString(),
+        })
+        .select("id")
+        .single();
+      if (inserted?.id) {
+        next.created_rest_workout_id = inserted.id;
+        await db.from("ai_plan_revisions").update({ new_snapshot: next }).eq("id", revisionId);
+      }
+    } else if (typeof next.removed_exercise_name === "string" && next.removed_exercise_name.trim() && rev.plan_id) {
+      const targetName = next.removed_exercise_name.trim();
+      const { data: matched } = await db
+        .from("exercises")
+        .select("*")
+        .eq("workout_id", rev.plan_id)
+        .ilike("name", `%${targetName}%`);
+      if (Array.isArray(matched) && matched.length > 0) {
+        const prev = (rev.previous_snapshot ?? {}) as Record<string, unknown>;
+        prev.removed_exercise_rows = matched;
+        await db.from("exercises").delete().in("id", matched.map((m) => m.id));
+        await db.from("ai_plan_revisions").update({ previous_snapshot: prev }).eq("id", revisionId);
+      }
     }
   }
+
   await db
     .from("ai_plan_revisions")
     .update({ status: "applied", applied_at: new Date().toISOString() })
     .eq("id", revisionId);
-  return { ok: true, revision_id: revisionId, status: "applied", snapshot: rev.new_snapshot };
+  return { ok: true, revision_id: revisionId, status: "applied", snapshot: next };
 }
 
 export async function undoRevision(db: SupabaseClient | null, revisionId: string, coachId: string) {
@@ -167,15 +206,246 @@ export async function undoRevision(db: SupabaseClient | null, revisionId: string
     .eq("coach_id", coachId)
     .maybeSingle();
   if (!rev) return { ok: false, error: "revision_not_found" };
-  if (rev.plan_type === "nutrition" && rev.plan_id) {
-    const prevCalories = Number((rev.previous_snapshot as Record<string, unknown>)?.target_calories);
-    if (prevCalories > 0) {
-      await db.from("diet_plans").update({ target_calories: prevCalories }).eq("id", rev.plan_id);
+  const prev = (rev.previous_snapshot ?? {}) as Record<string, unknown>;
+  const next = (rev.new_snapshot ?? {}) as Record<string, unknown>;
+
+  if (next.mode === "create_workout" && Array.isArray(next.created_workout_ids) && next.created_workout_ids.length > 0) {
+    const ids = next.created_workout_ids.map(String);
+    await db.from("exercises").delete().in("workout_id", ids);
+    await db.from("workouts").delete().in("id", ids);
+  } else if (next.mode === "create_nutrition" && typeof next.created_diet_plan_id === "string" && next.created_diet_plan_id) {
+    await db.from("meals").delete().eq("diet_plan_id", next.created_diet_plan_id);
+    await db.from("diet_plans").delete().eq("id", next.created_diet_plan_id);
+  } else if (rev.plan_type === "nutrition" && rev.plan_id) {
+    const patch: Record<string, unknown> = {};
+    if (Number(prev.target_calories) > 0) patch.target_calories = Number(prev.target_calories);
+    if (Number(prev.target_protein) > 0) patch.target_protein = Number(prev.target_protein);
+    if (Number(prev.target_carbs) > 0) patch.target_carbs = Number(prev.target_carbs);
+    if (Number(prev.target_fats) > 0) patch.target_fats = Number(prev.target_fats);
+    if (typeof prev.coach_instructions === "string") patch.coach_instructions = prev.coach_instructions;
+    if (Object.keys(patch).length > 0) {
+      await db.from("diet_plans").update(patch).eq("id", rev.plan_id);
+    }
+  } else if (rev.plan_type === "workout") {
+    if (typeof next.created_rest_workout_id === "string" && next.created_rest_workout_id) {
+      await db.from("workouts").delete().eq("id", next.created_rest_workout_id);
+    }
+    if (Array.isArray(prev.removed_exercise_rows) && prev.removed_exercise_rows.length > 0) {
+      await db.from("exercises").insert(prev.removed_exercise_rows);
     }
   }
+
   await db
     .from("ai_plan_revisions")
     .update({ status: "undone", undone_at: new Date().toISOString() })
     .eq("id", revisionId);
-  return { ok: true, revision_id: revisionId, status: "undone", snapshot: rev.previous_snapshot };
+  return { ok: true, revision_id: revisionId, status: "undone", snapshot: prev };
+}
+
+/** Loads real active workout & nutrition plan IDs/snapshots for a trainee so diffs & undo hit real DB rows. */
+export async function getActiveTraineePlans(db: SupabaseClient | null, traineeId: string) {
+  if (!db || !traineeId) return { diet_plan: null, workouts: [] };
+  const [{ data: diet }, { data: workouts }] = await Promise.all([
+    db
+      .from("diet_plans")
+      .select("id, plan_type, target_calories, target_protein, target_carbs, target_fats, water_target_liters, coach_instructions, created_at")
+      .eq("trainee_id", traineeId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    db
+      .from("workouts")
+      .select("id, title, target_muscles, day_of_week, created_at, exercises(id, name, target_sets, target_reps_range)")
+      .eq("trainee_id", traineeId)
+      .order("created_at", { ascending: false })
+      .limit(10),
+  ]);
+  return {
+    diet_plan: diet ?? null,
+    workouts: (workouts ?? []).map((w) => ({
+      id: String(w.id ?? ""),
+      title: String(w.title ?? ""),
+      exercise_count: Array.isArray(w.exercises) ? w.exercises.length : 0,
+      exercises: Array.isArray(w.exercises) ? w.exercises : [],
+    })),
+  };
+}
+
+/** Explicitly commits an approved workout draft into real workouts + exercises tables (with Undo revision). */
+export async function commitWorkoutDraft(
+  db: SupabaseClient | null,
+  params: {
+    coachId: string;
+    traineeId: string;
+    title: string;
+    days: Array<{ day_name?: string; exercises?: Array<Record<string, unknown>> }>;
+  },
+) {
+  if (!db) return { ok: false, error: "db_unavailable", message: "قاعدة البيانات غير متاحة حالياً." };
+  if (!params.traineeId) return { ok: false, error: "missing_trainee", message: "اختر متدرباً أولاً قبل إسناد الخطة." };
+  const createdIds: string[] = [];
+  try {
+    for (let i = 0; i < params.days.length; i++) {
+      const day = params.days[i];
+      const dayTitle = String(day.day_name ?? `${params.title} - اليوم ${i + 1}`);
+      const exList = Array.isArray(day.exercises) ? day.exercises : [];
+      const muscles = Array.from(new Set(exList.map((e) => String(e.primary_muscle ?? "")).filter(Boolean)));
+      const { data: wRow, error: wErr } = await db
+        .from("workouts")
+        .insert({
+          coach_id: params.coachId,
+          trainee_id: params.traineeId,
+          title: dayTitle,
+          target_muscles: muscles,
+          day_of_week: `day_${i + 1}`,
+          created_at: new Date().toISOString(),
+        })
+        .select("id")
+        .single();
+      if (wErr || !wRow?.id) throw new Error(wErr?.message ?? "workout_insert_failed");
+      const wid = String(wRow.id);
+      createdIds.push(wid);
+      if (exList.length > 0) {
+        const exRows = exList.map((ex, idx) => ({
+          workout_id: wid,
+          name: String(ex.name_ar ?? ex.name ?? "تمرين"),
+          technical_tip: ex.tip_ar ? String(ex.tip_ar) : null,
+          target_sets: Number(ex.default_sets ?? ex.target_sets ?? 3) || 3,
+          target_reps_range: String(ex.default_reps ?? ex.target_reps_range ?? "10-12"),
+          rest_seconds: Number(ex.rest_seconds ?? 90) || 90,
+          rir: 2,
+          tempo: "3-1-2",
+          order_index: idx,
+        }));
+        const { error: eErr } = await db.from("exercises").insert(exRows);
+        if (eErr) throw new Error(eErr.message);
+      }
+    }
+    const summary = `إسناد خطة تمرين «${params.title}» (${createdIds.length} أيام)`;
+    const { data: rev } = await db
+      .from("ai_plan_revisions")
+      .insert({
+        plan_type: "workout",
+        plan_id: createdIds[0] ?? "",
+        trainee_id: params.traineeId,
+        coach_id: params.coachId,
+        previous_snapshot: { mode: "none" },
+        new_snapshot: { mode: "create_workout", title: params.title, created_workout_ids: createdIds },
+        change_summary: summary,
+        status: "applied",
+        applied_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    return {
+      ok: true,
+      revision_id: String(rev?.id ?? `local_${crypto.randomUUID()}`),
+      plan_type: "workout",
+      summary_ar: summary,
+      before: { workouts_created: 0 },
+      after: { title: params.title, days_count: createdIds.length },
+      status: "applied",
+      created_workout_ids: createdIds,
+    };
+  } catch (err) {
+    if (createdIds.length > 0) {
+      await db.from("exercises").delete().in("workout_id", createdIds).then(() => {}, () => {});
+      await db.from("workouts").delete().in("id", createdIds).then(() => {}, () => {});
+    }
+    console.error("[plans_engine] commitWorkoutDraft error:", err);
+    return { ok: false, error: "commit_failed", message: "تعذر حفظ خطة التمرين، جرّب تاني." };
+  }
+}
+
+/** Explicitly commits an approved nutrition draft into real diet_plans + meals tables (with Undo revision). */
+export async function commitNutritionDraft(
+  db: SupabaseClient | null,
+  params: {
+    coachId: string;
+    traineeId: string;
+    goal: string;
+    targetCalories: number;
+    targetProteinG: number;
+    targetCarbsG: number;
+    targetFatG: number;
+    meals: Array<{ title?: string; items?: string[] }>;
+  },
+) {
+  if (!db) return { ok: false, error: "db_unavailable", message: "قاعدة البيانات غير متاحة حالياً." };
+  if (!params.traineeId) return { ok: false, error: "missing_trainee", message: "اختر متدرباً أولاً قبل إسناد الخطة." };
+  let createdPlanId = "";
+  try {
+    const instructions = params.meals
+      .map((m) => `${String(m.title ?? "وجبة")}: ${(Array.isArray(m.items) ? m.items : []).join(" + ")}`)
+      .join("\n");
+    const { data: pRow, error: pErr } = await db
+      .from("diet_plans")
+      .insert({
+        trainee_id: params.traineeId,
+        coach_id: params.coachId,
+        plan_type: params.goal || "AI Draft Plan",
+        target_calories: Math.max(1200, Number(params.targetCalories) || 2000),
+        target_protein: Math.max(40, Number(params.targetProteinG) || 140),
+        target_carbs: Math.max(40, Number(params.targetCarbsG) || 200),
+        target_fats: Math.max(20, Number(params.targetFatG) || 60),
+        water_target_liters: 3.5,
+        coach_instructions: `${instructions}\n\n${NUTRITION_DISCLAIMER_AR}`,
+        created_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    if (pErr || !pRow?.id) throw new Error(pErr?.message ?? "diet_plan_insert_failed");
+    createdPlanId = String(pRow.id);
+
+    const mealTypes = ["breakfast", "lunch", "snack", "dinner"];
+    const mealCount = Math.max(1, params.meals.length);
+    const mealRows = params.meals.map((_, idx) => ({
+      diet_plan_id: createdPlanId,
+      meal_type: mealTypes[idx] ?? `meal_${idx + 1}`,
+      total_calories: Math.round((Number(params.targetCalories) || 2000) / mealCount),
+      total_protein: Math.round((Number(params.targetProteinG) || 140) / mealCount),
+      total_carbs: Math.round((Number(params.targetCarbsG) || 200) / mealCount),
+      total_fats: Math.round((Number(params.targetFatG) || 60) / mealCount),
+    }));
+    await db.from("meals").insert(mealRows);
+
+    const summary = `إسناد خطة تغذية (${Math.round(params.targetCalories)} سعرة · ${Math.round(params.targetProteinG)}ج بروتين)`;
+    const { data: rev } = await db
+      .from("ai_plan_revisions")
+      .insert({
+        plan_type: "nutrition",
+        plan_id: createdPlanId,
+        trainee_id: params.traineeId,
+        coach_id: params.coachId,
+        previous_snapshot: { mode: "none" },
+        new_snapshot: {
+          mode: "create_nutrition",
+          created_diet_plan_id: createdPlanId,
+          target_calories: params.targetCalories,
+          target_protein: params.targetProteinG,
+        },
+        change_summary: summary,
+        status: "applied",
+        applied_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    return {
+      ok: true,
+      revision_id: String(rev?.id ?? `local_${crypto.randomUUID()}`),
+      plan_type: "nutrition",
+      summary_ar: summary,
+      before: { diet_plan_created: 0 },
+      after: { target_calories: params.targetCalories, target_protein: params.targetProteinG },
+      status: "applied",
+      created_diet_plan_id: createdPlanId,
+    };
+  } catch (err) {
+    if (createdPlanId) {
+      await db.from("meals").delete().eq("diet_plan_id", createdPlanId).then(() => {}, () => {});
+      await db.from("diet_plans").delete().eq("id", createdPlanId).then(() => {}, () => {});
+    }
+    console.error("[plans_engine] commitNutritionDraft error:", err);
+    return { ok: false, error: "commit_failed", message: "تعذر حفظ خطة التغذية، جرّب تاني." };
+  }
 }

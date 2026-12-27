@@ -21,16 +21,21 @@ import { checkContentSafety, dispatchStructuredJson, redactPii } from "./llm_cli
 import {
   applyRevision,
   buildNutritionDraft,
+  commitNutritionDraft,
+  commitWorkoutDraft,
   createPlanDiffRevision,
   filterExerciseCatalog,
+  getActiveTraineePlans,
   undoRevision,
 } from "./plans_engine.ts";
 import {
   buildFridayTriageDeck,
   computeMacroRescue,
+  dispatchDueReminders,
   explainExerciseForTrainee,
   handleChangeRequests,
   handleCoachDnaRules,
+  loadActiveCoachDnaPromptBlock,
 } from "./fusion_engine.ts";
 import {
   buildAlternativesRankPrompt,
@@ -69,6 +74,9 @@ const FLAG_FOR_ACTION: Record<string, string> = {
   "compare-weeks": "ai_compare_weeks",
   "plan/workout": "ai_plan_workout",
   "plan/nutrition": "ai_plan_nutrition",
+  "plan/active": "ai_plan_edit",
+  "plan/commit-workout": "ai_plan_workout",
+  "plan/commit-nutrition": "ai_plan_nutrition",
   "plan/edit-preview": "ai_plan_edit",
   "plan/apply": "ai_plan_edit",
   "plan/undo": "ai_plan_edit",
@@ -77,6 +85,7 @@ const FLAG_FOR_ACTION: Record<string, string> = {
   "trainee-lookup": "ai_trainee_lookup",
   "voice/intent": "ai_voice_commands",
   "reminders/schedule": "ai_workout_reminder",
+  "reminders/dispatch-due": "ai_workout_reminder",
   "faqs/list": "ai_faq_auto_reply",
   "faqs/upsert": "ai_faq_auto_reply",
   "faqs/delete": "ai_faq_auto_reply",
@@ -147,12 +156,14 @@ serve(async (req) => {
   }
 
   try {
-    // 1 & 2) Suggest Reply with Tone Adaptation
+    // 1 & 2) Suggest Reply with Tone Adaptation + Active Coach DNA Injection
     if (action === "suggest-reply") {
       const tone = String(body.tone ?? "auto");
+      const coachId = String(body.coachId ?? userId);
       const trainee = redactPii((body.trainee ?? {}) as Record<string, unknown>);
       const convo = Array.isArray(body.conversation) ? redactPii(body.conversation) as Array<{ role: string; text: string }> : [];
-      const prompt = await resolvePromptOverride(db, cfg.prompt_version, "suggest_reply", buildSuggestReplyPrompt(tone, trainee, convo));
+      const dnaBlock = await loadActiveCoachDnaPromptBlock(db, coachId, ["communication", "training", "nutrition", "general"]);
+      const prompt = await resolvePromptOverride(db, cfg.prompt_version, "suggest_reply", buildSuggestReplyPrompt(tone, trainee, convo)) + dnaBlock;
       const out = await dispatchStructuredJson(prompt, 0.55, (d) => Array.isArray(d.replies) && d.replies.length > 0);
       await logAudit(db, {
         userId, coachId: String(body.coachId ?? ""), traineeId: String(body.traineeId ?? ""),
@@ -220,7 +231,8 @@ serve(async (req) => {
         const answer = out.ok && String(out.data.answer ?? "").trim() ? String(out.data.answer) : String(match.answer);
         return json({ answer, escalated: false, source_faq_id: match.id });
       }
-      const out = await dispatchStructuredJson(buildGeneralChatPrompt(message, redactPii((body.context ?? {}) as Record<string, unknown>)), 0.45);
+      const dnaBlock = await loadActiveCoachDnaPromptBlock(db, String(body.coachId ?? ""), ["communication", "training", "nutrition", "general"]);
+      const out = await dispatchStructuredJson(buildGeneralChatPrompt(message, redactPii((body.context ?? {}) as Record<string, unknown>)) + dnaBlock, 0.45);
       if (!out.ok) return json({ error: out.reason, message: "مش قادر أساعد دلوقتي، جرّب تاني" }, 502);
       return json({ answer: String(out.data.answer ?? "مش قادر أساعد دلوقتي، جرّب تاني") });
     }
@@ -265,8 +277,9 @@ serve(async (req) => {
       const catalog = await filterExerciseCatalog(db, equipment, level);
       if (catalog.length === 0) return json({ error: "empty_catalog", message: "لا توجد تمارين مطابقة للأدوات المتاحة." }, 404);
       const validById = new Map(catalog.map((c) => [c.id, c]));
+      const dnaBlock = await loadActiveCoachDnaPromptBlock(db, String(body.coachId ?? userId), ["training", "general"]);
       const out = await dispatchStructuredJson(
-        buildWorkoutPickPrompt(goal, daysCount, level, catalog.map(({ id, name_ar, primary_muscle, equipment }) => ({ id, name_ar, primary_muscle, equipment }))),
+        buildWorkoutPickPrompt(goal, daysCount, level, catalog.map(({ id, name_ar, primary_muscle, equipment }) => ({ id, name_ar, primary_muscle, equipment }))) + dnaBlock,
         0.35,
       );
       let days: Array<{ day_name: string; exercises: unknown[] }> = [];
@@ -301,7 +314,32 @@ serve(async (req) => {
       }));
     }
 
-    // 13 & 17) Plan Edit Preview -> Apply -> Undo
+    // 13 & 17) Real Active Plans Fetch, Draft Commit, Edit Preview -> Apply -> Undo
+    if (action === "plan/active") {
+      return json(await getActiveTraineePlans(db, String(body.traineeId ?? "")));
+    }
+    if (action === "plan/commit-workout") {
+      const res = await commitWorkoutDraft(db, {
+        coachId: String(body.coachId ?? userId),
+        traineeId: String(body.traineeId ?? ""),
+        title: String(body.title ?? "خطة تمرين"),
+        days: Array.isArray(body.days) ? body.days as Array<{ day_name?: string; exercises?: Array<Record<string, unknown>> }> : [],
+      });
+      return json(res, res.ok ? 200 : 400);
+    }
+    if (action === "plan/commit-nutrition") {
+      const res = await commitNutritionDraft(db, {
+        coachId: String(body.coachId ?? userId),
+        traineeId: String(body.traineeId ?? ""),
+        goal: String(body.goal ?? "لياقة"),
+        targetCalories: Number(body.targetCalories ?? 2000),
+        targetProteinG: Number(body.targetProteinG ?? 140),
+        targetCarbsG: Number(body.targetCarbsG ?? 200),
+        targetFatG: Number(body.targetFatG ?? 60),
+        meals: Array.isArray(body.meals) ? body.meals as Array<{ title?: string; items?: string[] }> : [],
+      });
+      return json(res, res.ok ? 200 : 400);
+    }
     if (action === "plan/edit-preview") {
       const current = (body.currentPlan ?? {}) as Record<string, unknown>;
       const proposed = (body.proposedPlan ?? {}) as Record<string, unknown>;
@@ -377,13 +415,21 @@ serve(async (req) => {
       }
       const proposed = { ...currentPlan };
       const deltaCal = Number(d.delta_calories ?? 0);
+      let planType: "workout" | "nutrition" = "workout";
       if (d.intent === "calorie_delta" && deltaCal !== 0) {
+        planType = "nutrition";
         proposed.target_calories = Math.max(1200, (Number(currentPlan.target_calories ?? 2000) || 2000) + deltaCal);
+      } else if (d.intent === "remove_exercise" && d.exercise_name) {
+        proposed.removed_exercise_name = String(d.exercise_name).trim();
+      } else if (d.intent === "add_rest_day") {
+        proposed.add_rest_day = true;
+        proposed.rest_title = "يوم راحة واستشفاء";
+        if (d.note) proposed.note = String(d.note);
       } else if (d.intent === "general_note" && d.note) {
         proposed.note = String(d.note);
       }
       const revision = await createPlanDiffRevision(db, {
-        planType: d.intent === "calorie_delta" ? "nutrition" : "workout",
+        planType,
         planId: String(body.planId ?? ""),
         traineeId: String(body.traineeId ?? ""),
         coachId: String(body.coachId ?? userId),
@@ -416,6 +462,15 @@ serve(async (req) => {
         return json({ ok: true, id: data?.id ?? null, status: "scheduled" });
       }
       return json({ ok: true, id: null, status: "scheduled" });
+    }
+
+    if (action === "reminders/dispatch-due") {
+      const cronSecret = (Deno.env.get("CRON_SECRET") ?? "").trim();
+      const provided = (req.headers.get("x-cron-secret") ?? "").trim();
+      const isCron = Boolean(cronSecret && provided && provided === cronSecret);
+      const coachScope = isCron ? undefined : String(body.coachId ?? userId);
+      if (!isCron && !coachScope) return json({ error: "unauthorized" }, 401);
+      return json(await dispatchDueReminders(db, coachScope));
     }
 
     // Team-AR x KORVIA AI 2.5 Fusion Endpoints

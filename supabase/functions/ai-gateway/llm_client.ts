@@ -157,9 +157,25 @@ async function dispatchOnce(prompt: string, temperature: number): Promise<LlmOut
   }
 
   const chain: Array<{ provider: ProviderId; model: string; url?: string; headers?: Record<string, string> }> = [
-    { provider: "gemini", model: "gemini-2.5-flash" },
-    { provider: "gemini", model: "gemini-2.0-flash" },
-    { provider: "groq", model: "llama-3.3-70b-versatile", url: "https://api.groq.com/openai/v1/chat/completions" },
+    { provider: "gemini", model: "gemini-3.5-flash-lite" },
+    { provider: "gemini", model: "gemini-3.8-flash" },
+    { provider: "gemini", model: "gemini-3.1-flash-lite" },
+    { provider: "gemini", model: "gemini-flash-latest" },
+    { provider: "groq", model: "qwen/qwen3.8-27b", url: "https://api.groq.com/openai/v1/chat/completions" },
+    { provider: "groq", model: "openai/gpt-oss-120b", url: "https://api.groq.com/openai/v1/chat/completions" },
+    { provider: "groq", model: "openai/gpt-oss-20b", url: "https://api.groq.com/openai/v1/chat/completions" },
+    {
+      provider: "openrouter",
+      model: "google/gemma-4-31b-it:free",
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      headers: { "HTTP-Referer": "https://team-ar.app", "X-Title": "Team-AR AI Gateway" },
+    },
+    {
+      provider: "openrouter",
+      model: "nvidia/nemotron-3.5-super-vl:free",
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      headers: { "HTTP-Referer": "https://team-ar.app", "X-Title": "Team-AR AI Gateway" },
+    },
     {
       provider: "openrouter",
       model: "openrouter/free",

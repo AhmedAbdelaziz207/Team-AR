@@ -292,6 +292,61 @@ class AiAssistantRepositoryImpl implements AiAssistantRepository {
       });
 
   @override
+  Future<AiResult<AiActivePlansContext>> getActivePlans({
+    required String coachId,
+    required String traineeId,
+  }) =>
+      _guard(() async {
+        final json = await _client.invoke(
+          'plan/active',
+          userId: coachId,
+          platform: _platform,
+          payload: {'coachId': coachId, 'traineeId': traineeId},
+        );
+        return AiActivePlansContext.fromJson(json);
+      });
+
+  @override
+  Future<AiResult<AiPlanDiffRevision>> commitWorkoutDraft({
+    required String coachId,
+    required String traineeId,
+    required AiWorkoutPlanDraft draft,
+  }) =>
+      _guard(() async {
+        final json = await _client.invoke(
+          'plan/commit-workout',
+          userId: coachId,
+          platform: _platform,
+          payload: {
+            'coachId': coachId,
+            'traineeId': traineeId,
+            ...draft.toJson(),
+          },
+        );
+        return AiPlanDiffRevision.fromJson(json);
+      });
+
+  @override
+  Future<AiResult<AiPlanDiffRevision>> commitNutritionDraft({
+    required String coachId,
+    required String traineeId,
+    required AiNutritionPlanDraft draft,
+  }) =>
+      _guard(() async {
+        final json = await _client.invoke(
+          'plan/commit-nutrition',
+          userId: coachId,
+          platform: _platform,
+          payload: {
+            'coachId': coachId,
+            'traineeId': traineeId,
+            ...draft.toJson(),
+          },
+        );
+        return AiPlanDiffRevision.fromJson(json);
+      });
+
+  @override
   Future<AiResult<AiPlanDiffRevision>> previewPlanEdit({
     required String coachId,
     required String traineeId,

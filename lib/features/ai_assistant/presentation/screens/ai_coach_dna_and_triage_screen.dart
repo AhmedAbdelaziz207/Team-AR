@@ -156,6 +156,29 @@ class _AiCoachDnaAndTriageScreenState extends State<AiCoachDnaAndTriageScreen> {
                 SizedBox(height: 6.h),
                 AiEvidenceBadgeRow(evidence: card.evidence!),
               ],
+              if (card.scannedMeals7d > 0 || card.offPlanMeals7d > 0) ...[
+                SizedBox(height: 6.h),
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                  decoration: BoxDecoration(
+                    color: card.offPlanMeals7d > 0
+                        ? const Color(0xFFFEF2F2)
+                        : const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(8.r),
+                  ),
+                  child: Text(
+                    'وجبات مصوّرة (7 أيام): ${card.scannedMeals7d} · خارج الخطة: ${card.offPlanMeals7d}',
+                    style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 10.5.sp,
+                      fontWeight: FontWeight.w600,
+                      color: card.offPlanMeals7d > 0
+                          ? const Color(0xFFB91C1C)
+                          : const Color(0xFF15803D),
+                    ),
+                  ),
+                ),
+              ],
               if (card.pendingRequests.isNotEmpty) ...[
                 SizedBox(height: 8.h),
                 ...card.pendingRequests.map(

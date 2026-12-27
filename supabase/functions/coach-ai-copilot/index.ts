@@ -4,6 +4,7 @@ import {
   fetchRecentCoachMessages,
   fetchRecentConversation,
   fetchTraineeSnapshot,
+  getActiveCoachDnaRules,
   getCoachStyleProfile,
   hasWelcomeBeenSent,
   recordReplySelection,
@@ -102,8 +103,10 @@ serve(async (req) => {
       if (traineeId && await hasWelcomeBeenSent(traineeId)) {
         return json({ ok: true, already_sent: true, message: "" });
       }
-      const style = coachId ? await getCoachStyleProfile(coachId) : DEFAULT_STYLE;
-      const outcome = await dispatchTextJson(buildWelcomePrompt(style, trainee), 0.72);
+      const [style, dnaRules] = coachId
+        ? await Promise.all([getCoachStyleProfile(coachId), getActiveCoachDnaRules(coachId)])
+        : [DEFAULT_STYLE, []];
+      const outcome = await dispatchTextJson(buildWelcomePrompt(style, trainee, dnaRules), 0.72);
       const rawMsg = outcome.ok ? String(outcome.data.message ?? "").trim() : "";
       const finalMsg = rawMsg.length >= 12 ? rawMsg : fallbackWelcome(trainee);
       if (traineeId && coachId) await recordWelcomeSent(traineeId, coachId, finalMsg);
@@ -125,14 +128,15 @@ serve(async (req) => {
           .filter((m: { text: string }) => m.text.length > 0)
         : [];
 
-      const [style, dbConvo, snapshot] = await Promise.all([
+      const [style, dbConvo, snapshot, dnaRules] = await Promise.all([
         getCoachStyleProfile(coachId),
         clientConvo.length >= 2 ? Promise.resolve(clientConvo) : fetchRecentConversation(coachId, traineeId, 10),
         fetchTraineeSnapshot(traineeId),
+        getActiveCoachDnaRules(coachId),
       ]);
 
       const outcome = await dispatchTextJson(
-        buildReplySuggestionsPrompt(style, trainee, dbConvo, snapshot),
+        buildReplySuggestionsPrompt(style, trainee, dbConvo, snapshot, dnaRules),
         0.58,
       );
       if (!outcome.ok) return json({ ok: false, replies: [] }, 502);

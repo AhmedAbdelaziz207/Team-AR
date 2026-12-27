@@ -30,9 +30,15 @@ ${samples}
 }`;
 }
 
+function dnaBlock(dnaRules: string[]): string {
+  if (!dnaRules.length) return "";
+  return `\nقواعد ثابتة وضعها الكابتن لنفسه (التزم بها 100%):\n${dnaRules.map((r) => `- ${r}`).join("\n")}\n`;
+}
+
 export function buildWelcomePrompt(
   style: CoachStyleProfile,
   trainee: Record<string, unknown>,
+  dnaRules: string[] = [],
 ): string {
   const firstName = String(trainee.name ?? "").trim().split(/\s+/)[0] || "يا بطل";
   const goal = String(trainee.goal ?? "").trim();
@@ -43,7 +49,7 @@ export function buildWelcomePrompt(
   const allergy = String(trainee.allergy ?? "").trim();
 
   return `اكتب رسالة ترحيب واحدة طبيعية ودافئة على واتساب من الكابتن الحقيقي إلى متدربه الجديد الذي انضم للتو.
-${styleBlock(style)}
+${styleBlock(style)}${dnaBlock(dnaRules)}
 
 بيانات المتدرب الجديد:
 - الاسم الأول: ${firstName}
@@ -67,6 +73,7 @@ export function buildReplySuggestionsPrompt(
   trainee: Record<string, unknown>,
   conversation: Array<{ role: "coach" | "trainee"; text: string }>,
   supabaseSnapshot: string,
+  dnaRules: string[] = [],
 ): string {
   const name = String(trainee.name ?? "المتدرب").trim();
   const convo = conversation
@@ -77,7 +84,7 @@ export function buildReplySuggestionsPrompt(
   return `أنت مساعد داخلي سري للكابتن (المتدرب لا يراك ولا يعرف بوجودك).
 مهمتك: اقترح 3 ردود جاهزة مختلفة يختار منها الكابتن ليرسلها للمتدرب بنفس أسلوب الكابتن الحقيقي وبالاعتماد على ملف المتدرب الكامل.
 
-${styleBlock(style)}
+${styleBlock(style)}${dnaBlock(dnaRules)}
 
 ملف المتدرب:
 - الاسم: ${name}

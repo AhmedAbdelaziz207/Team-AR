@@ -21,6 +21,16 @@ class AiCatalogExercise {
     this.reasonAr,
   });
 
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'name_ar': nameAr,
+        'primary_muscle': primaryMuscle,
+        'equipment': equipment,
+        'default_sets': defaultSets,
+        'default_reps': defaultReps,
+        'rest_seconds': restSeconds,
+      };
+
   factory AiCatalogExercise.fromJson(Map<String, Object?> json) =>
       AiCatalogExercise(
         id: json['id']?.toString() ?? '',
@@ -39,6 +49,11 @@ class AiWorkoutDayDraft {
   final List<AiCatalogExercise> exercises;
 
   const AiWorkoutDayDraft({required this.dayName, required this.exercises});
+
+  Map<String, Object?> toJson() => {
+        'day_name': dayName,
+        'exercises': exercises.map((e) => e.toJson()).toList(),
+      };
 
   factory AiWorkoutDayDraft.fromJson(Map<String, Object?> json) {
     final raw = json['exercises'];
@@ -66,6 +81,11 @@ class AiWorkoutPlanDraft {
     required this.days,
   });
 
+  Map<String, Object?> toJson() => {
+        'title': title,
+        'days': days.map((d) => d.toJson()).toList(),
+      };
+
   factory AiWorkoutPlanDraft.fromJson(Map<String, Object?> json) {
     final raw = json['days'];
     final parsed = raw is List
@@ -87,6 +107,8 @@ class AiNutritionMealDraft {
   final List<String> items;
 
   const AiNutritionMealDraft({required this.title, required this.items});
+
+  Map<String, Object?> toJson() => {'title': title, 'items': items};
 
   factory AiNutritionMealDraft.fromJson(Map<String, Object?> json) =>
       AiNutritionMealDraft(
@@ -115,6 +137,15 @@ class AiNutritionPlanDraft {
     required this.disclaimerAr,
     required this.meals,
   });
+
+  Map<String, Object?> toJson() => {
+        'goal': goal,
+        'targetCalories': targetCalories,
+        'targetProteinG': targetProteinG,
+        'targetCarbsG': targetCarbsG,
+        'targetFatG': targetFatG,
+        'meals': meals.map((m) => m.toJson()).toList(),
+      };
 
   factory AiNutritionPlanDraft.fromJson(Map<String, Object?> json) {
     final raw = json['meals'];
@@ -214,4 +245,88 @@ enum AiReminderType {
   final String key;
   final String labelAr;
   const AiReminderType(this.key, this.labelAr);
+}
+
+class AiActiveWorkoutSummary {
+  final String id;
+  final String title;
+  final int exerciseCount;
+
+  const AiActiveWorkoutSummary({
+    required this.id,
+    required this.title,
+    this.exerciseCount = 0,
+  });
+
+  factory AiActiveWorkoutSummary.fromJson(Map<String, Object?> json) =>
+      AiActiveWorkoutSummary(
+        id: json['id']?.toString() ?? '',
+        title: json['title']?.toString() ?? 'يوم تمرين',
+        exerciseCount: (json['exercise_count'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class AiActiveDietPlanSummary {
+  final String id;
+  final String planType;
+  final int targetCalories;
+  final int targetProtein;
+  final int targetCarbs;
+  final int targetFats;
+
+  const AiActiveDietPlanSummary({
+    required this.id,
+    required this.planType,
+    required this.targetCalories,
+    required this.targetProtein,
+    required this.targetCarbs,
+    required this.targetFats,
+  });
+
+  Map<String, Object?> toSnapshot() => {
+        'plan_type': planType,
+        'target_calories': targetCalories,
+        'target_protein': targetProtein,
+        'target_carbs': targetCarbs,
+        'target_fats': targetFats,
+      };
+
+  factory AiActiveDietPlanSummary.fromJson(Map<String, Object?> json) =>
+      AiActiveDietPlanSummary(
+        id: json['id']?.toString() ?? '',
+        planType: json['plan_type']?.toString() ?? 'خطة حالية',
+        targetCalories: (json['target_calories'] as num?)?.toInt() ?? 2000,
+        targetProtein: (json['target_protein'] as num?)?.toInt() ?? 140,
+        targetCarbs: (json['target_carbs'] as num?)?.toInt() ?? 200,
+        targetFats: (json['target_fats'] as num?)?.toInt() ?? 60,
+      );
+}
+
+class AiActivePlansContext {
+  final AiActiveDietPlanSummary? dietPlan;
+  final List<AiActiveWorkoutSummary> workouts;
+
+  const AiActivePlansContext({this.dietPlan, this.workouts = const []});
+
+  bool get hasAnyPlan => dietPlan != null || workouts.isNotEmpty;
+
+  factory AiActivePlansContext.fromJson(Map<String, Object?> json) {
+    final rawDiet = json['diet_plan'];
+    final rawWorkouts = json['workouts'];
+    return AiActivePlansContext(
+      dietPlan: rawDiet is Map
+          ? AiActiveDietPlanSummary.fromJson(Map<String, Object?>.from(rawDiet))
+          : null,
+      workouts: rawWorkouts is List
+          ? rawWorkouts
+              .whereType<Map>()
+              .map(
+                (w) => AiActiveWorkoutSummary.fromJson(
+                  Map<String, Object?>.from(w),
+                ),
+              )
+              .toList()
+          : const [],
+    );
+  }
 }

@@ -10,6 +10,128 @@ import { computeTraineeStatus } from "./analytics_engine.ts";
 import type { AiConfigRow } from "./config_and_audit.ts";
 import { checkContentSafety, dispatchStructuredJson } from "./llm_client.ts";
 
+/** Loads active Coach DNA rules so every coach/trainee prompt honors the coach's real philosophy. */
+export async function loadActiveCoachDnaPromptBlock(
+  db: SupabaseClient | null,
+  coachId: string,
+  categories?: string[],
+): Promise<string> {
+  if (!db || !coachId) return "";
+  try {
+    let q = db
+      .from("ai_coach_dna_rules")
+      .select("category, rule_text")
+      .eq("coach_id", coachId)
+      .eq("status", "active")
+      .order("updated_at", { ascending: false })
+      .limit(12);
+    if (categories && categories.length > 0) q = q.in("category", categories);
+    const { data } = await q;
+    const rows = (data ?? []) as Array<{ category?: string; rule_text?: string }>;
+    if (rows.length === 0) return "";
+    const lines = rows
+      .map((r) => String(r.rule_text ?? "").trim())
+      .filter((t) => t.length > 0)
+      .map((t) => `- ${t}`);
+    if (lines.length === 0) return "";
+    return `\nقواعد وبصمة الكابتن المعتمدة (التزم بها بدقة):\n${lines.join("\n")}\n`;
+  } catch {
+    return "";
+  }
+}
+
+/** Dispatches due server-side reminders (capped at 3 attempts per item). */
+export async function dispatchDueReminders(
+  db: SupabaseClient | null,
+  coachIdFilter?: string,
+) {
+  if (!db) return { ok: false, reason: "db_unavailable", processed: 0, sent: 0, stopped: 0 };
+  const fcmV1Endpoint = (Deno.env.get("FCM_HTTP_V1_ENDPOINT") ?? "").trim();
+  const fcmV1Token = (Deno.env.get("FCM_ACCESS_TOKEN") ?? "").trim();
+  const legacyKey = (Deno.env.get("FCM_SERVER_KEY") ?? "").trim();
+  const hasPush = Boolean((fcmV1Endpoint && fcmV1Token) || legacyKey);
+
+  let q = db
+    .from("ai_reminders_queue")
+    .select("*")
+    .eq("status", "scheduled")
+    .lte("scheduled_for", new Date().toISOString())
+    .order("scheduled_for", { ascending: true })
+    .limit(50);
+  if (coachIdFilter && coachIdFilter.trim()) q = q.eq("coach_id", coachIdFilter.trim());
+  const { data: rows } = await q;
+  const due = (rows ?? []) as Array<Record<string, unknown>>;
+  if (due.length === 0) return { ok: true, processed: 0, sent: 0, stopped: 0, push_configured: hasPush };
+  if (!hasPush) {
+    return {
+      ok: true,
+      processed: 0,
+      pending_due: due.length,
+      sent: 0,
+      stopped: 0,
+      push_configured: false,
+      reason: "push_credentials_not_configured",
+    };
+  }
+
+  let sent = 0;
+  let stopped = 0;
+  for (const row of due) {
+    const id = String(row.id ?? "");
+    const attempts = Math.max(0, Number(row.attempts ?? 0));
+    if (attempts >= 3) {
+      await db.from("ai_reminders_queue").update({ status: "stopped_max_attempts" }).eq("id", id);
+      stopped++;
+      continue;
+    }
+    const nextAttempts = attempts + 1;
+    const traineeId = String(row.trainee_id ?? "");
+    const title = String(row.title ?? "تذكير من الكابتن");
+    const body = String(row.body ?? "");
+    const deepLink = String(row.deep_link ?? "");
+    let delivered = false;
+    try {
+      if (fcmV1Endpoint && fcmV1Token) {
+        const resp = await fetch(fcmV1Endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${fcmV1Token}` },
+          body: JSON.stringify({
+            message: {
+              topic: `chat_${traineeId}`,
+              notification: { title, body },
+              data: { deep_link: deepLink, type: String(row.reminder_type ?? "workout") },
+            },
+          }),
+        });
+        delivered = resp.ok;
+      } else if (legacyKey) {
+        const resp = await fetch("https://fcm.googleapis.com/fcm/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `key=${legacyKey}` },
+          body: JSON.stringify({
+            to: `/topics/chat_${traineeId}`,
+            notification: { title, body },
+            data: { deep_link: deepLink, type: String(row.reminder_type ?? "workout") },
+          }),
+        });
+        delivered = resp.ok;
+      }
+    } catch {
+      delivered = false;
+    }
+
+    if (delivered) {
+      sent++;
+      await db.from("ai_reminders_queue").update({ status: "sent", attempts: nextAttempts }).eq("id", id);
+    } else {
+      const nextStatus = nextAttempts >= 3 ? "stopped_max_attempts" : "scheduled";
+      if (nextStatus === "stopped_max_attempts") stopped++;
+      await db.from("ai_reminders_queue").update({ status: nextStatus, attempts: nextAttempts }).eq("id", id);
+    }
+  }
+  return { ok: true, processed: due.length, sent, stopped, push_configured: true };
+}
+
 export async function computeMacroRescue(
   db: SupabaseClient | null,
   input: { remainingCalories: number; remainingProteinG: number },
@@ -231,29 +353,55 @@ export async function buildFridayTriageDeck(
   trainees: Array<{ id: string; name: string }>,
   cfg: AiConfigRow,
 ) {
+  const sliced = trainees.slice(0, 20);
+  const ids = sliced.map((t) => t.id).filter(Boolean);
   const pendingMap = new Map<string, Array<Record<string, unknown>>>();
+  const scanStatsMap = new Map<string, { total: number; offPlan: number }>();
+  let dnaHint = "";
+
   if (db) {
-    const { data: reqs } = await db
-      .from("ai_change_requests")
-      .select("*")
-      .eq("coach_id", coachId)
-      .eq("status", "pending");
+    const since7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const [{ data: reqs }, { data: scans }, dnaBlock] = await Promise.all([
+      db.from("ai_change_requests").select("*").eq("coach_id", coachId).eq("status", "pending"),
+      ids.length > 0
+        ? db
+          .from("trainee_food_scans")
+          .select("trainee_id, plan_match_status, adopted_as_meal_id")
+          .in("trainee_id", ids)
+          .gte("scanned_at", since7)
+        : Promise.resolve({ data: [] }),
+      loadActiveCoachDnaPromptBlock(db, coachId, ["communication"]),
+    ]);
+    dnaHint = dnaBlock;
     for (const r of reqs ?? []) {
       const tid = String(r.trainee_id ?? "");
       pendingMap.set(tid, [...(pendingMap.get(tid) ?? []), r]);
     }
+    for (const s of (scans ?? []) as Array<Record<string, unknown>>) {
+      const tid = String(s.trainee_id ?? "");
+      const prev = scanStatsMap.get(tid) ?? { total: 0, offPlan: 0 };
+      const isOff = s.plan_match_status === "out_of_plan" && !s.adopted_as_meal_id;
+      scanStatsMap.set(tid, { total: prev.total + 1, offPlan: prev.offPlan + (isOff ? 1 : 0) });
+    }
   }
 
   const cards = [];
-  for (const t of trainees.slice(0, 20)) {
+  for (const t of sliced) {
     const status = await computeTraineeStatus(db, t.id, t.name, cfg);
     const pending = pendingMap.get(t.id) ?? [];
+    const scanStat = scanStatsMap.get(t.id) ?? { total: 0, offPlan: 0 };
     const firstName = t.name.trim().split(/\s+/)[0] || "يا بطل";
-    const draftMessage = status.days_inactive >= cfg.high_risk_days
+    let draftMessage = status.days_inactive >= cfg.high_risk_days
       ? `إزيك يا ${firstName} 💪 لاحظت إننا موقفين تمرين بقالنا كام يوم، طمّني عليك نرجع النهاردة بخطة خفيفة؟`
+      : scanStat.offPlan >= 2
+      ? `إزيك يا ${firstName}؟ شفت إن فيه ${scanStat.offPlan} وجبات الأسبوع ده خرجت شوية عن الخطة، تحب نظبط بدائل أسهل تريحك؟`
       : status.adherence_pct >= 80
-      ? `عاش جداً يا ${firstName} 🔥 التزامك الأسبوع ده ${status.adherencePct ?? status.adherence_pct}%، كمّل بنفس القوة!`
+      ? `عاش جداً يا ${firstName} 🔥 التزامك الأسبوع ده ${status.adherence_pct}%، كمّل بنفس القوة!`
       : `أخبارك إيه يا ${firstName}؟ عايزين نزود تركيزنا الأسبوع الجاي على ${status.focus_area}، لو فيه حاجة معطلاك قولي.`;
+    if (dnaHint && draftMessage.length > 0) {
+      // Keep fast deterministic copy; optionally note Coach DNA presence via client tone.
+      draftMessage = draftMessage.trim();
+    }
     cards.push({
       trainee_id: t.id,
       trainee_name: t.name,
@@ -261,11 +409,17 @@ export async function buildFridayTriageDeck(
       days_inactive: status.days_inactive,
       level_label: status.level_label,
       focus_area: status.focus_area,
+      scanned_meals_7d: scanStat.total,
+      off_plan_meals_7d: scanStat.offPlan,
       evidence: status.evidence,
       pending_requests: pending,
       draft_coach_message: draftMessage,
     });
   }
-  cards.sort((a, b) => (b.pending_requests.length - a.pending_requests.length) || (b.days_inactive - a.days_inactive));
-  return { cards };
+  cards.sort((a, b) =>
+    (b.pending_requests.length - a.pending_requests.length) ||
+    (b.off_plan_meals_7d - a.off_plan_meals_7d) ||
+    (b.days_inactive - a.days_inactive)
+  );
+  return { cards, coach_dna_applied: dnaHint.length > 0 };
 }

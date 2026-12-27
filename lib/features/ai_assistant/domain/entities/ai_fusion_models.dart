@@ -141,6 +141,8 @@ class AiFridayTriageCardData {
   final int daysInactive;
   final String levelLabel;
   final String focusArea;
+  final int scannedMeals7d;
+  final int offPlanMeals7d;
   final AiEvidenceEnvelopeData? evidence;
   final List<AiChangeRequestItem> pendingRequests;
   final String draftCoachMessage;
@@ -152,6 +154,8 @@ class AiFridayTriageCardData {
     required this.daysInactive,
     required this.levelLabel,
     required this.focusArea,
+    this.scannedMeals7d = 0,
+    this.offPlanMeals7d = 0,
     this.evidence,
     this.pendingRequests = const [],
     required this.draftCoachMessage,
@@ -167,6 +171,8 @@ class AiFridayTriageCardData {
       daysInactive: (json['days_inactive'] as num?)?.toInt() ?? 0,
       levelLabel: json['level_label']?.toString() ?? 'متوسط',
       focusArea: json['focus_area']?.toString() ?? '',
+      scannedMeals7d: (json['scanned_meals_7d'] as num?)?.toInt() ?? 0,
+      offPlanMeals7d: (json['off_plan_meals_7d'] as num?)?.toInt() ?? 0,
       evidence: ev is Map
           ? AiEvidenceEnvelopeData.fromJson(Map<String, Object?>.from(ev))
           : null,

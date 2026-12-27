@@ -5,14 +5,15 @@ import 'package:team_ar/core/config/ai_feature_flags_config.dart';
 import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/features/ai_assistant/presentation/cubits/ai_plans_cubit.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/cards/ai_plan_diff_card.dart';
+import 'package:team_ar/features/ai_assistant/presentation/widgets/cards/ai_plan_draft_cards.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_exercise_alternatives_sheet.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/dialogs/ai_voice_command_sheet.dart';
 import 'package:team_ar/features/ai_assistant/presentation/widgets/sections/ai_status_states.dart';
 import 'package:team_ar/features/ai_assistant/services/ai_feature_flags_service.dart';
 import 'package:team_ar/features/ai_assistant/services/ai_voice_service.dart';
 
-/// Tab covering Features 11 (workout draft), 12 (nutrition draft + disclaimer),
-/// 13 (text edit diff + undo), 14 (exercise alternatives), and 17 (voice commands).
+/// Tab covering Features 11 (workout draft + assign), 12 (nutrition draft + assign),
+/// 13 (text edit diff + real DB apply/undo), 14 (exercise alternatives), and 17 (voice commands).
 class AiPlansTab extends StatefulWidget {
   final String coachId;
   final String traineeId;
@@ -36,6 +37,26 @@ class _AiPlansTabState extends State<AiPlansTab> {
   String _level = 'beginner';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadActive());
+  }
+
+  @override
+  void didUpdateWidget(covariant AiPlansTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.traineeId != widget.traineeId) _loadActive();
+  }
+
+  void _loadActive() {
+    if (!mounted || widget.traineeId.trim().isEmpty) return;
+    context.read<AiPlansCubit>().loadActivePlans(
+          coachId: widget.coachId,
+          traineeId: widget.traineeId,
+        );
+  }
+
+  @override
   void dispose() {
     _weightCtrl.dispose();
     super.dispose();
@@ -49,12 +70,29 @@ class _AiPlansTabState extends State<AiPlansTab> {
     final canVoice = flags.isEnabled(AiFeatureFlag.voiceCommands);
     final canEdit = flags.isEnabled(AiFeatureFlag.planVoiceTextEdit);
     final canAlt = flags.isEnabled(AiFeatureFlag.exerciseAlternatives);
+    final hasTrainee = widget.traineeId.trim().isNotEmpty;
 
     return BlocBuilder<AiPlansCubit, AiPlansState>(
       builder: (context, state) {
+        final activeDiet = state.activePlans?.dietPlan;
+        final activePlanId = activeDiet?.id ??
+            (state.activePlans?.workouts.isNotEmpty == true
+                ? state.activePlans!.workouts.first.id
+                : '');
+        final currentSnapshot = activeDiet != null
+            ? activeDiet.toSnapshot()
+            : <String, Object?>{
+                'goal': _goal,
+                'target_calories': state.nutritionDraft?.targetCalories ?? 2000,
+              };
+
         return ListView(
           padding: EdgeInsets.all(12.r),
           children: [
+            AiActivePlansBanner(
+              traineeId: widget.traineeId,
+              activePlans: state.activePlans,
+            ),
             if (state.isBusy) const AiLoadingSkeleton(rows: 2),
             if (state.errorMessage != null) ...[
               AiErrorRetryCard(message: state.errorMessage!),
@@ -137,14 +175,9 @@ class _AiPlansTabState extends State<AiPlansTab> {
                                 .parseCommandToPreview(
                                   coachId: widget.coachId,
                                   traineeId: widget.traineeId,
-                                  planId: '',
+                                  planId: activePlanId,
                                   transcript: transcript,
-                                  currentPlan: {
-                                    'goal': _goal,
-                                    'target_calories':
-                                        state.nutritionDraft?.targetCalories ??
-                                            2000,
-                                  },
+                                  currentPlan: currentSnapshot,
                                 );
                           },
                     icon: const Icon(Icons.mic_rounded, color: Colors.white),
@@ -252,87 +285,27 @@ class _AiPlansTabState extends State<AiPlansTab> {
             ],
             if (state.workoutDraft != null) ...[
               SizedBox(height: 14.h),
-              Text(
-                '${state.workoutDraft!.title} (مسودة)',
-                style: TextStyle(
-                  fontFamily: 'Cairo',
-                  fontSize: 13.5.sp,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              ...state.workoutDraft!.days.map(
-                (day) => Card(
-                  margin: EdgeInsets.only(top: 6.h),
-                  child: Padding(
-                    padding: EdgeInsets.all(10.r),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          day.dayName,
-                          style: TextStyle(
-                            fontFamily: 'Cairo',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5.sp,
-                          ),
-                        ),
-                        ...day.exercises.map(
-                          (ex) => Text(
-                            '• ${ex.nameAr} (${ex.defaultSets} × ${ex.defaultReps})',
-                            style:
-                                TextStyle(fontFamily: 'Cairo', fontSize: 11.5.sp),
-                          ),
-                        ),
-                      ],
+              AiWorkoutDraftCard(
+                draft: state.workoutDraft!,
+                isBusy: state.isBusy,
+                canCommit: hasTrainee,
+                onCommit: () => context.read<AiPlansCubit>().commitWorkoutDraft(
+                      coachId: widget.coachId,
+                      traineeId: widget.traineeId,
                     ),
-                  ),
-                ),
               ),
             ],
             if (state.nutritionDraft != null) ...[
               SizedBox(height: 14.h),
-              Container(
-                padding: EdgeInsets.all(12.r),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF7ED),
-                  borderRadius: BorderRadius.circular(14.r),
-                  border: Border.all(color: const Color(0xFFFDBA74)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'مسودة تغذية: ${state.nutritionDraft!.targetCalories} سعرة '
-                      '(بروتين ${state.nutritionDraft!.targetProteinG}ج · كارب ${state.nutritionDraft!.targetCarbsG}ج · دهون ${state.nutritionDraft!.targetFatG}ج)',
-                      style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.sp,
-                      ),
-                    ),
-                    SizedBox(height: 6.h),
-                    ...state.nutritionDraft!.meals.map(
-                      (m) => Padding(
-                        padding: EdgeInsets.only(bottom: 4.h),
-                        child: Text(
-                          '${m.title}: ${m.items.join(' + ')}',
-                          style:
-                              TextStyle(fontFamily: 'Cairo', fontSize: 11.sp),
+              AiNutritionDraftCard(
+                draft: state.nutritionDraft!,
+                isBusy: state.isBusy,
+                canCommit: hasTrainee,
+                onCommit: () =>
+                    context.read<AiPlansCubit>().commitNutritionDraft(
+                          coachId: widget.coachId,
+                          traineeId: widget.traineeId,
                         ),
-                      ),
-                    ),
-                    SizedBox(height: 6.h),
-                    Text(
-                      state.nutritionDraft!.disclaimerAr,
-                      style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 10.sp,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF9A3412),
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ],
