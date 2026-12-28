@@ -9,12 +9,12 @@ import 'package:team_ar/features/food_scanner/widgets/cards/scanner_theme_tokens
 /// plate-size scale anchor, quick water presets, and zero-AI food DB search.
 class ScannerCaptureSection extends StatelessWidget {
   final ScanMode selectedMode;
-  final PlateSizeHint plateSizeHint;
+  final ContainerSizeHint containerSizeHint;
   final bool isDisabled;
   final bool isExpanded;
   final TextEditingController noteController;
   final ValueChanged<ScanMode> onModeChanged;
-  final ValueChanged<PlateSizeHint> onPlateSizeChanged;
+  final ValueChanged<ContainerSizeHint> onContainerSizeChanged;
   final ValueChanged<String> onNoteChanged;
   final ValueChanged<bool> onToggleExpand;
   final VoidCallback onCameraTap;
@@ -26,12 +26,12 @@ class ScannerCaptureSection extends StatelessWidget {
   const ScannerCaptureSection({
     super.key,
     required this.selectedMode,
-    required this.plateSizeHint,
+    required this.containerSizeHint,
     required this.isDisabled,
     required this.isExpanded,
     required this.noteController,
     required this.onModeChanged,
-    required this.onPlateSizeChanged,
+    required this.onContainerSizeChanged,
     required this.onNoteChanged,
     required this.onToggleExpand,
     required this.onCameraTap,
@@ -75,13 +75,8 @@ class ScannerCaptureSection extends StatelessWidget {
     final isLabel = selectedMode == ScanMode.label;
     final isWater = selectedMode == ScanMode.water;
 
-    return Container(
+    return ScannerCard(
       padding: EdgeInsets.all(14.w),
-      decoration: BoxDecoration(
-        color: FoodScannerTokens.surface,
-        borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(color: FoodScannerTokens.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -118,10 +113,10 @@ class ScannerCaptureSection extends StatelessWidget {
           ),
           SizedBox(height: 10.h),
           if (selectedMode == ScanMode.plate) ...[
-            PlateScaleAnchorRow(
-              selected: plateSizeHint,
+            ContainerScaleAnchorRow(
+              selected: containerSizeHint,
               isDisabled: isDisabled,
-              onChanged: onPlateSizeChanged,
+              onChanged: onContainerSizeChanged,
             ),
             SizedBox(height: 8.h),
           ],

@@ -122,12 +122,12 @@ class _MacroRescueSheet extends StatelessWidget {
                           ),
                           SizedBox(height: 4.h),
                           Text(
-                            '${opt.totalCalories.round()} سعرة • ${opt.totalProteinG.round()} جم بروتين',
+                            '${NutritionFormat.kcal(opt.totalCalories)} • ${NutritionFormat.grams(opt.totalProteinG)} بروتين',
                             style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 11.sp,
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFF0F766E),
+                              color: FoodScannerTokens.primary,
                             ),
                           ),
                         ],
@@ -136,7 +136,7 @@ class _MacroRescueSheet extends StatelessWidget {
                     SizedBox(width: 8.w),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: FoodScannerTokens.navyDark,
+                        backgroundColor: FoodScannerTokens.primary,
                         padding: EdgeInsets.symmetric(
                           horizontal: 12.w,
                           vertical: 8.h,

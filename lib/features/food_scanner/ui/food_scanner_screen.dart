@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
 import 'package:team_ar/features/food_scanner/logic/food_scanner_cubit.dart';
@@ -19,7 +20,13 @@ import 'package:team_ar/features/food_scanner/widgets/sections/habitual_and_resc
 import 'package:team_ar/features/food_scanner/widgets/sections/nutrition_result_section.dart';
 import 'package:team_ar/features/food_scanner/widgets/sections/scanner_capture_section.dart';
 import 'package:team_ar/features/food_scanner/widgets/sections/scanner_status_sections.dart';
+import 'package:team_ar/features/food_scanner/widgets/sections/sticky_add_meal_bar.dart';
 
+/// Arabic RTL Light-Theme AI Nutrition Camera (10/10 Result, UI, UX).
+/// - Daily totals & water tracker live in Diary (`Routes.dietDashboard`).
+/// - When viewing a scanned meal, editing sits directly above the fold,
+///   details are collapsed, and the sticky Add button stays pinned with Undo.
+/// - Common flow: Tap Capture → Take Photo → Tap Add = 2 in-app taps (≤ 3 total).
 class FoodScannerScreen extends StatefulWidget {
   const FoodScannerScreen({super.key});
 
@@ -77,7 +84,7 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
   Future<void> _openVerifiedFoodSearch({required bool addToExisting}) async {
     final picked = await showVerifiedFoodSearchSheet(
       context: context,
-      title: addToExisting ? 'إضافة مكوّن ناقص للوجبة (مجاني)' : null,
+      title: addToExisting ? 'إضافة مكوّن للوجبة' : null,
     );
     if (picked == null || !mounted) return;
     final cubit = context.read<FoodScannerCubit>();
@@ -92,15 +99,29 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
     final cubit = context.read<FoodScannerCubit>();
     final entry = await cubit.logQuickWater(
       ml,
-      labelAr: ml >= 1000
-          ? 'زجاجة مياه (${(ml / 1000).toStringAsFixed(1)} لتر)'
-          : 'مياه (+${ml.round()} مل)',
+      labelAr: 'مياه (${NutritionFormat.volumeMl(ml)})',
     );
     if (!mounted) return;
     _showSnack(
-      'تمت إضافة +${ml.round()} مل لعدّاد المياه اليومي 💧',
+      'تمت إضافة ${NutritionFormat.volumeMl(ml)} في اليوميات',
       actionLabel: 'تراجع',
       onAction: () => cubit.undoWaterEntry(entry.id),
+    );
+  }
+
+  Future<void> _commitCurrentMeal() async {
+    final cubit = context.read<FoodScannerCubit>();
+    final outcome = await cubit.commitCurrentMeal();
+    if (outcome == null || !mounted) return;
+    HapticFeedback.mediumImpact();
+    _showSnack(
+      outcome.wasAlreadySaved
+          ? 'تم حفظ تعديلات «${outcome.saved.mealNameAr}»'
+          : 'تمت إضافة «${outcome.saved.mealNameAr}» لليوميات',
+      actionLabel: outcome.wasAlreadySaved ? null : 'تراجع',
+      onAction: outcome.wasAlreadySaved
+          ? null
+          : () => cubit.undoCommitCurrentMeal(outcome.saved.id),
     );
   }
 
@@ -109,7 +130,7 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
     await cubit.deleteHistoryItem(item.id);
     if (!mounted) return;
     _showSnack(
-      'تم حذف «${item.mealNameAr}» من السجل',
+      'تم حذف «${item.mealNameAr}»',
       actionLabel: 'تراجع',
       onAction: () => cubit.undoDeleteHistoryItem(),
     );
@@ -127,12 +148,12 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
       SnackBar(
         content: Text(message, style: const TextStyle(fontFamily: 'Cairo')),
         backgroundColor:
-            isError ? FoodScannerTokens.danger : FoodScannerTokens.navyDark,
+            isError ? FoodScannerTokens.danger : FoodScannerTokens.inkPrimary,
         duration: const Duration(seconds: 4),
         action: (actionLabel != null && onAction != null)
             ? SnackBarAction(
                 label: actionLabel,
-                textColor: Colors.amber,
+                textColor: Colors.white,
                 onPressed: onAction,
               )
             : null,
@@ -142,94 +163,125 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: FoodScannerTokens.canvas,
-      appBar: AppBar(
-        backgroundColor: FoodScannerTokens.surface,
-        elevation: 0.5,
-        leading: const AppBarBackButton(),
-        centerTitle: true,
-        title: Text(
-          safeTr(
-            'foodScanner.screenTitle',
-            fallback: 'خبير التغذية والمياه بالكاميرا 📸',
-            context: context,
-          ),
-          style: TextStyle(
-            fontFamily: 'Cairo',
-            fontSize: 15.5.sp,
-            fontWeight: FontWeight.bold,
-            color: FoodScannerTokens.inkPrimary,
-          ),
-        ),
-      ),
-      body: BlocBuilder<FoodScannerCubit, FoodScannerState>(
-        builder: (context, state) {
-          final cubit = context.read<FoodScannerCubit>();
-          final isAnalyzing = state is FoodScannerAnalyzing;
+    return BlocBuilder<FoodScannerCubit, FoodScannerState>(
+      builder: (context, state) {
+        final cubit = context.read<FoodScannerCubit>();
+        final isAnalyzing = state is FoodScannerAnalyzing;
+        final isSuccess = state is FoodScannerSuccess;
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.all(16.w),
+        return Scaffold(
+          backgroundColor: FoodScannerTokens.canvas,
+          appBar: AppBar(
+            backgroundColor: FoodScannerTokens.surface,
+            elevation: 0,
+            scrolledUnderElevation: 0.5,
+            leading: const AppBarBackButton(),
+            centerTitle: true,
+            title: Text(
+              isSuccess ? 'مراجعة الوجبة' : 'كاميرا التغذية',
+              style: TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: 15.5.sp,
+                fontWeight: FontWeight.w800,
+                color: FoodScannerTokens.inkPrimary,
+              ),
+            ),
+            actions: [
+              if (isSuccess)
+                IconButton(
+                  tooltip: 'تصوير جديد',
+                  icon: const Icon(
+                    Icons.camera_alt_outlined,
+                    color: FoodScannerTokens.primary,
+                  ),
+                  onPressed: cubit.resetToIdle,
+                ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context).pushNamed(Routes.dietDashboard),
+                style: TextButton.styleFrom(
+                  foregroundColor: FoodScannerTokens.primary,
+                  padding: EdgeInsets.symmetric(horizontal: 10.w),
+                ),
+                child: Text(
+                  'اليوميات',
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 12.sp,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          bottomNavigationBar: state is FoodScannerSuccess
+              ? StickyAddMealBar(
+                  result: state.displayResult,
+                  isSaved: state.isSaved,
+                  hasUnsavedChanges: state.hasUnsavedChanges,
+                  isSaving: state.isSaving,
+                  onPressed: _commitCurrentMeal,
+                )
+              : null,
+          body: SingleChildScrollView(
+            padding: FoodScannerTokens.screenPadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TodayBudgetBanner(
-                  totals: state.todayTotals,
-                  dietContext: state.dietContext,
-                  quota: state.quota,
-                  onQuickWaterTap: _logQuickWater,
-                ),
-                if (state is FoodScannerIdle) ...[
-                  SizedBox(height: 10.h),
-                  HabitualAndRescueBar(
-                    history: state.history,
+                if (!isSuccess) ...[
+                  ScannerCaptureSection(
+                    selectedMode: state.selectedMode,
+                    containerSizeHint: state.containerSizeHint,
                     isDisabled: isAnalyzing,
-                    onRepeatHabitualTap: (meal) async {
-                      await cubit.repeatHistoryMeal(meal);
-                      if (!mounted) return;
-                      _showSnack('تم تسجيل «${meal.mealNameAr}» بلمسة واحدة مجاناً ⚡');
-                    },
-                    onMacroRescueTap: () async {
-                      final picked = await showMacroRescueSheet(
-                        context: context,
-                        todayTotals: state.todayTotals,
-                        dietContext: state.dietContext,
-                      );
-                      if (picked == null || !mounted) return;
-                      await cubit.logFromVerifiedFood(
-                        picked.primaryEntry,
-                        picked.primaryGrams,
-                      );
-                      if (picked.sideEntry != null && picked.sideGrams > 0 && mounted) {
-                        await cubit.addIngredientToCurrentScan(
-                          picked.sideEntry!,
-                          picked.sideGrams,
-                        );
-                      }
-                    },
+                    isExpanded: state.isCaptureExpanded,
+                    noteController: _noteController,
+                    onModeChanged: cubit.setScanMode,
+                    onContainerSizeChanged: cubit.setContainerSizeHint,
+                    onNoteChanged: cubit.setUserNote,
+                    onToggleExpand: cubit.toggleCaptureExpanded,
+                    onCameraTap: () => _pickAndAnalyze(ImageSource.camera),
+                    onGalleryTap: () => _pickAndAnalyze(ImageSource.gallery),
+                    onBarcodeTap: _openBarcodeScanner,
+                    onSearchDbTap: () =>
+                        _openVerifiedFoodSearch(addToExisting: false),
+                    onQuickWaterTap: _logQuickWater,
                   ),
+                  if (state is FoodScannerIdle) ...[
+                    SizedBox(height: 12.h),
+                    HabitualAndRescueBar(
+                      history: state.history,
+                      isDisabled: isAnalyzing,
+                      onRepeatHabitualTap: (meal) async {
+                        await cubit.repeatHistoryMeal(meal);
+                        if (!mounted) return;
+                        _showSnack('تمت إضافة «${meal.mealNameAr}» لليوميات');
+                      },
+                      onMacroRescueTap: () async {
+                        final picked = await showMacroRescueSheet(
+                          context: context,
+                          todayTotals: state.todayTotals,
+                          dietContext: state.dietContext,
+                        );
+                        if (picked == null || !mounted) return;
+                        await cubit.logFromVerifiedFood(
+                          picked.primaryEntry,
+                          picked.primaryGrams,
+                        );
+                        if (picked.sideEntry != null &&
+                            picked.sideGrams > 0 &&
+                            mounted) {
+                          await cubit.addIngredientToCurrentScan(
+                            picked.sideEntry!,
+                            picked.sideGrams,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                  SizedBox(height: 12.h),
                 ],
-                SizedBox(height: 12.h),
-                ScannerCaptureSection(
-                  selectedMode: state.selectedMode,
-                  plateSizeHint: state.plateSizeHint,
-                  isDisabled: isAnalyzing,
-                  isExpanded: state.isCaptureExpanded,
-                  noteController: _noteController,
-                  onModeChanged: cubit.setScanMode,
-                  onPlateSizeChanged: cubit.setPlateSizeHint,
-                  onNoteChanged: cubit.setUserNote,
-                  onToggleExpand: cubit.toggleCaptureExpanded,
-                  onCameraTap: () => _pickAndAnalyze(ImageSource.camera),
-                  onGalleryTap: () => _pickAndAnalyze(ImageSource.gallery),
-                  onBarcodeTap: _openBarcodeScanner,
-                  onSearchDbTap: () =>
-                      _openVerifiedFoodSearch(addToExisting: false),
-                  onQuickWaterTap: _logQuickWater,
-                ),
-                SizedBox(height: 12.h),
                 AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
+                  duration: const Duration(milliseconds: 220),
                   child: switch (state) {
                     FoodScannerIdle() => KeyedSubtree(
                         key: const ValueKey('idle'),
@@ -271,7 +323,9 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
                           imageFile: state.imageFile,
                           planEvaluation: state.planEvaluation,
                           dietContext: state.dietContext,
+                          usualPortions: state.usualPortions,
                           isAdoptingSwap: state.isAdoptingSwap,
+                          onContainerSizeChanged: cubit.setContainerSizeHint,
                           onPortionChanged: cubit.setPortionMultiplier,
                           onToggleQuickAdjustment: cubit.toggleQuickAdjustment,
                           onEditIngredientGrams: cubit.updateIngredientGrams,
@@ -283,85 +337,36 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
                       ),
                   },
                 ),
-                // Hide previous meals automatically while analyzing or displaying a scanned meal
-                // so the screen stays completely clean and focused on the current meal.
-                if (state.history.isNotEmpty && state is! FoodScannerAnalyzing) ...[
-                  if (state is FoodScannerIdle || state.isHistoryExpanded) ...[
-                    SizedBox(height: 18.h),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            safeTr(
-                              'foodScanner.historyHeader',
-                              args: [state.history.length.toString()],
-                              fallback:
-                                  'سجلي الخاص (${state.history.length})',
-                              context: context,
-                            ),
-                            style: TextStyle(
-                              fontFamily: 'Cairo',
-                              fontSize: 14.sp,
-                              fontWeight: FontWeight.bold,
-                              color: FoodScannerTokens.inkPrimary,
-                            ),
-                          ),
-                        ),
-                        if (state is! FoodScannerIdle)
-                          TextButton.icon(
-                            onPressed: () => cubit.toggleHistoryExpanded(false),
-                            icon: const Icon(Icons.visibility_off_outlined, size: 17),
-                            label: const Text(
-                              'إخفاء',
-                              style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                      ],
+                if (state.history.isNotEmpty && state is FoodScannerIdle) ...[
+                  SizedBox(height: 16.h),
+                  Text(
+                    'سجلي (${state.history.length})',
+                    style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 13.5.sp,
+                      fontWeight: FontWeight.w800,
+                      color: FoodScannerTokens.inkPrimary,
                     ),
-                    SizedBox(height: 8.h),
-                    ...state.history.map(
-                      (item) => ScannedMealHistoryCard(
-                        item: item,
-                        onTap: () => cubit.selectHistoryItem(item),
-                        onRepeat: () async {
-                          await cubit.repeatHistoryMeal(item);
-                          if (!mounted) return;
-                          _showSnack(
-                            'تم تسجيل «${item.mealNameAr}» لليوم مجاناً ⚡',
-                          );
-                        },
-                        onDelete: () => _deleteHistoryWithUndo(item),
-                      ),
+                  ),
+                  SizedBox(height: 8.h),
+                  ...state.history.map(
+                    (item) => ScannedMealHistoryCard(
+                      item: item,
+                      onTap: () => cubit.selectHistoryItem(item),
+                      onRepeat: () async {
+                        await cubit.repeatHistoryMeal(item);
+                        if (!mounted) return;
+                        _showSnack('تمت إضافة «${item.mealNameAr}» لليوميات');
+                      },
+                      onDelete: () => _deleteHistoryWithUndo(item),
                     ),
-                  ] else ...[
-                    SizedBox(height: 14.h),
-                    OutlinedButton.icon(
-                      onPressed: () => cubit.toggleHistoryExpanded(true),
-                      icon: const Icon(Icons.history_rounded, size: 18),
-                      label: Text(
-                        'عرض سجلي السابق (${state.history.length})',
-                        style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: FoodScannerTokens.navyDark,
-                        side: const BorderSide(color: FoodScannerTokens.borderSubtle),
-                        minimumSize: Size(double.infinity, 44.h),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12.r),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
               ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

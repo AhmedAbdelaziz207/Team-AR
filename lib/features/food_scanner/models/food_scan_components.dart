@@ -1,64 +1,200 @@
 import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_enums.dart';
+import 'package:team_ar/features/food_scanner/models/food_scan_hydration_models.dart';
+import 'package:team_ar/features/food_scanner/models/nutrition_format.dart';
+
+export 'package:team_ar/features/food_scanner/models/food_scan_hydration_models.dart';
 
 /// Represents a single identified food component inside a scanned meal.
+/// Holds ALL macros, micros, weight range, and per-ingredient confidence so
+/// meal totals are always derived strictly from summing components.
 class ScannedFoodItem {
   final String nameAr;
   final String nameEn;
   final double estimatedGrams;
+  final double? weightMinGrams;
+  final double? weightMaxGrams;
   final double calories;
   final double proteinG;
   final double carbsG;
   final double fatsG;
+  final double saturatedFatG;
+  final double fiberG;
+  final double sugarG;
+  final double sodiumMg;
+  final int confidencePct;
+  final String confidenceReasonAr;
+  final bool isUserAdjusted;
 
   const ScannedFoodItem({
     required this.nameAr,
     required this.nameEn,
     required this.estimatedGrams,
+    this.weightMinGrams,
+    this.weightMaxGrams,
     required this.calories,
     required this.proteinG,
     required this.carbsG,
     required this.fatsG,
+    this.saturatedFatG = 0,
+    this.fiberG = 0,
+    this.sugarG = 0,
+    this.sodiumMg = 0,
+    this.confidencePct = 82,
+    this.confidenceReasonAr = '',
+    this.isUserAdjusted = false,
   });
 
-  String get approxWeightRangeAr => formatApproxWeightRangeAr(estimatedGrams);
+  IngredientConfidenceTier get confidenceTier =>
+      IngredientConfidenceTier.fromPct(confidencePct);
+
+  double get effectiveWeightMinGrams {
+    if (estimatedGrams <= 0) return 0;
+    if (isUserAdjusted || confidencePct >= 97) return round1(estimatedGrams);
+    if (weightMinGrams != null &&
+        weightMinGrams! > 0 &&
+        weightMinGrams! <= estimatedGrams) {
+      return round1(weightMinGrams!);
+    }
+    final down = switch (confidenceTier) {
+      IngredientConfidenceTier.high => 0.90,
+      IngredientConfidenceTier.medium => 0.85,
+      IngredientConfidenceTier.low => 0.78,
+    };
+    return nonNeg1(estimatedGrams * down);
+  }
+
+  double get effectiveWeightMaxGrams {
+    if (estimatedGrams <= 0) return 0;
+    if (isUserAdjusted || confidencePct >= 97) return round1(estimatedGrams);
+    if (weightMaxGrams != null &&
+        weightMaxGrams! >= estimatedGrams &&
+        weightMaxGrams! > 0) {
+      return round1(weightMaxGrams!);
+    }
+    final up = switch (confidenceTier) {
+      IngredientConfidenceTier.high => 1.12,
+      IngredientConfidenceTier.medium => 1.20,
+      IngredientConfidenceTier.low => 1.28,
+    };
+    return nonNeg1(estimatedGrams * up);
+  }
+
+  double get caloriesMin {
+    if (estimatedGrams <= 0 || calories <= 0) return round1(calories);
+    return nonNeg1(calories * (effectiveWeightMinGrams / estimatedGrams));
+  }
+
+  double get caloriesMax {
+    if (estimatedGrams <= 0 || calories <= 0) return round1(calories);
+    return nonNeg1(calories * (effectiveWeightMaxGrams / estimatedGrams));
+  }
+
+  String get displayConfidenceReasonAr {
+    if (confidenceReasonAr.trim().isNotEmpty) return confidenceReasonAr.trim();
+    if (isUserAdjusted) return 'تم ضبط الوزن يدوياً';
+    return switch (confidenceTier) {
+      IngredientConfidenceTier.high => 'مكوّن واضح بصرياً',
+      IngredientConfidenceTier.medium => 'تقدير بصري — يُنصح بمراجعة الكمية',
+      IngredientConfidenceTier.low => 'صعب القياس من الصورة — عدّل الوزن إن أمكن',
+    };
+  }
+
+  String get approxWeightRangeAr => NutritionFormat.weightRange(
+        estimatedGrams,
+        min: effectiveWeightMinGrams,
+        max: effectiveWeightMaxGrams,
+        exact: isUserAdjusted || confidencePct >= 97,
+      );
 
   ScannedFoodItem copyWith({
     String? nameAr,
     String? nameEn,
     double? estimatedGrams,
+    double? weightMinGrams,
+    double? weightMaxGrams,
     double? calories,
     double? proteinG,
     double? carbsG,
     double? fatsG,
+    double? saturatedFatG,
+    double? fiberG,
+    double? sugarG,
+    double? sodiumMg,
+    int? confidencePct,
+    String? confidenceReasonAr,
+    bool? isUserAdjusted,
   }) =>
       ScannedFoodItem(
         nameAr: nameAr ?? this.nameAr,
         nameEn: nameEn ?? this.nameEn,
         estimatedGrams: estimatedGrams ?? this.estimatedGrams,
+        weightMinGrams: weightMinGrams ?? this.weightMinGrams,
+        weightMaxGrams: weightMaxGrams ?? this.weightMaxGrams,
         calories: calories ?? this.calories,
         proteinG: proteinG ?? this.proteinG,
         carbsG: carbsG ?? this.carbsG,
         fatsG: fatsG ?? this.fatsG,
+        saturatedFatG: saturatedFatG ?? this.saturatedFatG,
+        fiberG: fiberG ?? this.fiberG,
+        sugarG: sugarG ?? this.sugarG,
+        sodiumMg: sodiumMg ?? this.sodiumMg,
+        confidencePct: confidencePct ?? this.confidencePct,
+        confidenceReasonAr: confidenceReasonAr ?? this.confidenceReasonAr,
+        isUserAdjusted: isUserAdjusted ?? this.isUserAdjusted,
       );
 
-  ScannedFoodItem scaled(double factor) => ScannedFoodItem(
-        nameAr: nameAr,
-        nameEn: nameEn,
-        estimatedGrams: round1(estimatedGrams * factor),
-        calories: round1(calories * factor),
-        proteinG: round1(proteinG * factor),
-        carbsG: round1(carbsG * factor),
-        fatsG: round1(fatsG * factor),
-      );
+  ScannedFoodItem scaled(double factor) {
+    final nextG = round1(estimatedGrams * factor);
+    return ScannedFoodItem(
+      nameAr: nameAr,
+      nameEn: nameEn,
+      estimatedGrams: nextG,
+      weightMinGrams: (isUserAdjusted || confidencePct >= 97)
+          ? nextG
+          : round1(effectiveWeightMinGrams * factor),
+      weightMaxGrams: (isUserAdjusted || confidencePct >= 97)
+          ? nextG
+          : round1(effectiveWeightMaxGrams * factor),
+      calories: round1(calories * factor),
+      proteinG: round1(proteinG * factor),
+      carbsG: round1(carbsG * factor),
+      fatsG: round1(fatsG * factor),
+      saturatedFatG: round1(saturatedFatG * factor),
+      fiberG: round1(fiberG * factor),
+      sugarG: round1(sugarG * factor),
+      sodiumMg: round1(sodiumMg * factor),
+      confidencePct: confidencePct,
+      confidenceReasonAr: confidenceReasonAr,
+      isUserAdjusted: isUserAdjusted,
+    );
+  }
 
-  ScannedFoodItem scaledToGrams(double newGrams) {
+  ScannedFoodItem scaledToGrams(
+    double newGrams, {
+    bool markUserAdjusted = false,
+  }) {
     final safeGrams = newGrams < 0 ? 0.0 : newGrams;
+    final rounded = round1(safeGrams);
     if (estimatedGrams <= 0) {
-      return copyWith(estimatedGrams: round1(safeGrams));
+      return copyWith(
+        estimatedGrams: rounded,
+        weightMinGrams: markUserAdjusted ? rounded : weightMinGrams,
+        weightMaxGrams: markUserAdjusted ? rounded : weightMaxGrams,
+        confidencePct: markUserAdjusted ? 100 : confidencePct,
+        confidenceReasonAr:
+            markUserAdjusted ? 'تم ضبط الوزن يدوياً' : confidenceReasonAr,
+        isUserAdjusted: markUserAdjusted ? true : isUserAdjusted,
+      );
     }
     return scaled(safeGrams / estimatedGrams).copyWith(
-      estimatedGrams: round1(safeGrams),
+      estimatedGrams: rounded,
+      weightMinGrams: markUserAdjusted ? rounded : null,
+      weightMaxGrams: markUserAdjusted ? rounded : null,
+      confidencePct: markUserAdjusted ? 100 : confidencePct,
+      confidenceReasonAr:
+          markUserAdjusted ? 'تم ضبط الوزن يدوياً' : confidenceReasonAr,
+      isUserAdjusted: markUserAdjusted ? true : isUserAdjusted,
     );
   }
 
@@ -68,20 +204,44 @@ class ScannedFoodItem {
             safeTr('foodScanner.defaultItemName', fallback: 'عنصر غذائي'),
         nameEn: json['name_en']?.toString() ?? 'Food Item',
         estimatedGrams: toDoubleOrZero(json['estimated_grams']),
+        weightMinGrams: json['weight_min_grams'] != null
+            ? toDoubleOrZero(json['weight_min_grams'])
+            : null,
+        weightMaxGrams: json['weight_max_grams'] != null
+            ? toDoubleOrZero(json['weight_max_grams'])
+            : null,
         calories: toDoubleOrZero(json['calories']),
         proteinG: toDoubleOrZero(json['protein_g']),
         carbsG: toDoubleOrZero(json['carbs_g']),
         fatsG: toDoubleOrZero(json['fats_g']),
+        saturatedFatG: toDoubleOrZero(json['saturated_fat_g']),
+        fiberG: toDoubleOrZero(json['fiber_g']),
+        sugarG: toDoubleOrZero(json['sugar_g']),
+        sodiumMg: toDoubleOrZero(json['sodium_mg']),
+        confidencePct:
+            ((json['confidence_pct'] as num?)?.toInt() ?? 82).clamp(1, 100),
+        confidenceReasonAr: json['confidence_reason_ar']?.toString() ?? '',
+        isUserAdjusted: json['is_user_adjusted'] == true,
       );
 
   Map<String, dynamic> toJson() => {
         'name_ar': nameAr,
         'name_en': nameEn,
         'estimated_grams': estimatedGrams,
+        'weight_min_grams': effectiveWeightMinGrams,
+        'weight_max_grams': effectiveWeightMaxGrams,
         'calories': calories,
         'protein_g': proteinG,
         'carbs_g': carbsG,
         'fats_g': fatsG,
+        'saturated_fat_g': saturatedFatG,
+        'fiber_g': fiberG,
+        'sugar_g': sugarG,
+        'sodium_mg': sodiumMg,
+        'confidence_pct': confidencePct,
+        if (confidenceReasonAr.isNotEmpty)
+          'confidence_reason_ar': confidenceReasonAr,
+        if (isUserAdjusted) 'is_user_adjusted': true,
       };
 }
 
@@ -94,6 +254,10 @@ class QuickCalibrationAdjustment {
   final double deltaProteinG;
   final double deltaCarbsG;
   final double deltaFatsG;
+  final double deltaSaturatedFatG;
+  final double deltaFiberG;
+  final double deltaSugarG;
+  final double deltaSodiumMg;
   final bool applied;
 
   const QuickCalibrationAdjustment({
@@ -104,6 +268,10 @@ class QuickCalibrationAdjustment {
     required this.deltaProteinG,
     required this.deltaCarbsG,
     required this.deltaFatsG,
+    this.deltaSaturatedFatG = 0,
+    this.deltaFiberG = 0,
+    this.deltaSugarG = 0,
+    this.deltaSodiumMg = 0,
     this.applied = false,
   });
 
@@ -116,6 +284,10 @@ class QuickCalibrationAdjustment {
         deltaProteinG: deltaProteinG,
         deltaCarbsG: deltaCarbsG,
         deltaFatsG: deltaFatsG,
+        deltaSaturatedFatG: deltaSaturatedFatG,
+        deltaFiberG: deltaFiberG,
+        deltaSugarG: deltaSugarG,
+        deltaSodiumMg: deltaSodiumMg,
         applied: applied ?? this.applied,
       );
 
@@ -128,6 +300,10 @@ class QuickCalibrationAdjustment {
         deltaProteinG: toDoubleOrZero(json['delta_protein_g']),
         deltaCarbsG: toDoubleOrZero(json['delta_carbs_g']),
         deltaFatsG: toDoubleOrZero(json['delta_fats_g']),
+        deltaSaturatedFatG: toDoubleOrZero(json['delta_saturated_fat_g']),
+        deltaFiberG: toDoubleOrZero(json['delta_fiber_g']),
+        deltaSugarG: toDoubleOrZero(json['delta_sugar_g']),
+        deltaSodiumMg: toDoubleOrZero(json['delta_sodium_mg']),
         applied: json['applied'] == true,
       );
 
@@ -139,224 +315,23 @@ class QuickCalibrationAdjustment {
         'delta_protein_g': deltaProteinG,
         'delta_carbs_g': deltaCarbsG,
         'delta_fats_g': deltaFatsG,
+        if (deltaSaturatedFatG != 0) 'delta_saturated_fat_g': deltaSaturatedFatG,
+        if (deltaFiberG != 0) 'delta_fiber_g': deltaFiberG,
+        if (deltaSugarG != 0) 'delta_sugar_g': deltaSugarG,
+        if (deltaSodiumMg != 0) 'delta_sodium_mg': deltaSodiumMg,
         'applied': applied,
       };
 }
-
-/// Per-trainee daily Vision AI fair usage status (barcode/water/db are unlimited).
-class AiScanQuotaInfo {
-  final int used;
-  final int limit;
-  final int remaining;
-  final bool enforced;
-
-  const AiScanQuotaInfo({
-    this.used = 0,
-    this.limit = 10,
-    this.remaining = 10,
-    this.enforced = true,
-  });
-
-  bool get isExhausted => enforced && remaining <= 0;
-
-  factory AiScanQuotaInfo.fromJson(Map<String, dynamic> json) {
-    final limit = (json['limit'] as num?)?.toInt() ?? 10;
-    final used = (json['used'] as num?)?.toInt() ?? 0;
-    final rem = (json['remaining'] as num?)?.toInt() ??
-        (limit - used).clamp(0, limit);
-    return AiScanQuotaInfo(
-      used: used,
-      limit: limit,
-      remaining: rem,
-      enforced: json['enforced'] != false,
-    );
-  }
-}
-
-/// Single water or beverage hydration record synced across Scanner & DietDashboard.
-class HydrationLogEntry {
-  final String id;
-  final String traineeId;
-  final String dateKey;
-  final double waterMl;
-  final double rawVolumeMl;
-  final DrinkType drinkType;
-  final String labelAr;
-  final String sourceType;
-  final double calories;
-  final double sugarG;
-  final DateTime loggedAt;
-  final bool isSynced;
-
-  const HydrationLogEntry({
-    required this.id,
-    required this.traineeId,
-    required this.dateKey,
-    required this.waterMl,
-    required this.rawVolumeMl,
-    this.drinkType = DrinkType.pureWater,
-    this.labelAr = 'مياه',
-    this.sourceType = 'quick_tap',
-    this.calories = 0,
-    this.sugarG = 0,
-    required this.loggedAt,
-    this.isSynced = false,
-  });
-
-  HydrationLogEntry copyWith({bool? isSynced}) => HydrationLogEntry(
-        id: id,
-        traineeId: traineeId,
-        dateKey: dateKey,
-        waterMl: waterMl,
-        rawVolumeMl: rawVolumeMl,
-        drinkType: drinkType,
-        labelAr: labelAr,
-        sourceType: sourceType,
-        calories: calories,
-        sugarG: sugarG,
-        loggedAt: loggedAt,
-        isSynced: isSynced ?? this.isSynced,
-      );
-
-  factory HydrationLogEntry.fromJson(Map<String, dynamic> json) {
-    final dt = DateTime.tryParse(json['logged_at']?.toString() ?? '')?.toLocal() ??
-        DateTime.now();
-    return HydrationLogEntry(
-      id: json['id']?.toString() ?? 'hyd_${dt.microsecondsSinceEpoch}',
-      traineeId: json['trainee_id']?.toString() ?? '',
-      dateKey: json['date_key']?.toString() ?? formatLocalDateKey(dt),
-      waterMl: toDoubleOrZero(json['water_ml']),
-      rawVolumeMl: toDoubleOrZero(json['raw_volume_ml']),
-      drinkType: DrinkType.fromString(json['drink_type']?.toString()) ??
-          DrinkType.pureWater,
-      labelAr: json['label_ar']?.toString() ?? 'مياه',
-      sourceType: json['source_type']?.toString() ?? 'quick_tap',
-      calories: toDoubleOrZero(json['calories']),
-      sugarG: toDoubleOrZero(json['sugar_g']),
-      loggedAt: dt,
-      isSynced: json['is_synced'] == true,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'trainee_id': traineeId,
-        'date_key': dateKey,
-        'water_ml': waterMl,
-        'raw_volume_ml': rawVolumeMl,
-        'drink_type': drinkType.apiValue,
-        'label_ar': labelAr,
-        'source_type': sourceType,
-        'calories': calories,
-        'sugar_g': sugarG,
-        'logged_at': loggedAt.toUtc().toIso8601String(),
-        'is_synced': isSynced,
-      };
-
-  Map<String, dynamic> toSupabaseUpsert() => {
-        'id': id,
-        'trainee_id': traineeId,
-        'date_key': dateKey,
-        'water_ml': waterMl,
-        'raw_volume_ml': rawVolumeMl,
-        'drink_type': drinkType.apiValue,
-        'label_ar': labelAr,
-        'source_type': sourceType,
-        'calories': calories,
-        'sugar_g': sugarG,
-        'logged_at': loggedAt.toUtc().toIso8601String(),
-      };
-}
-
-class DailyScannedNutritionSummary {
-  final double calories;
-  final double proteinG;
-  final double carbsG;
-  final double fatsG;
-  final double fiberG;
-  final double sugarG;
-  final double waterMl;
-  final int mealsCount;
-  final int inPlanCount;
-  final int swapCount;
-  final int outOfPlanCount;
-
-  const DailyScannedNutritionSummary({
-    this.calories = 0,
-    this.proteinG = 0,
-    this.carbsG = 0,
-    this.fatsG = 0,
-    this.fiberG = 0,
-    this.sugarG = 0,
-    this.waterMl = 0,
-    this.mealsCount = 0,
-    this.inPlanCount = 0,
-    this.swapCount = 0,
-    this.outOfPlanCount = 0,
-  });
-}
-
-String formatLocalDateKey(DateTime dt) {
-  final local = dt.toLocal();
-  return '${local.year.toString().padLeft(4, '0')}-'
-      '${local.month.toString().padLeft(2, '0')}-'
-      '${local.day.toString().padLeft(2, '0')}';
-}
-
-double toDoubleOrZero(Object? value) {
-  if (value is num) return value.toDouble();
-  return double.tryParse(value?.toString() ?? '') ?? 0.0;
-}
-
-double round1(double v) => (v * 10).roundToDouble() / 10;
-
-double nonNeg1(double v) => v < 0 ? 0.0 : round1(v);
 
 String formatApproxWeightRangeAr(
   double grams, {
   double? minGrams,
   double? maxGrams,
   bool exactLabel = false,
-}) {
-  if (grams <= 0) {
-    return safeTr('foodScanner.unspecifiedWeight', fallback: 'غير محدد');
-  }
-  if (exactLabel) {
-    return safeTr(
-      'foodScanner.exactGrams',
-      args: [grams.round().toString()],
-      fallback: '${grams.round()} جم',
+}) =>
+    NutritionFormat.weightRange(
+      grams,
+      min: minGrams,
+      max: maxGrams,
+      exact: exactLabel,
     );
-  }
-  if (minGrams != null &&
-      maxGrams != null &&
-      minGrams > 0 &&
-      maxGrams > minGrams) {
-    return safeTr(
-      'foodScanner.approxWeightRange',
-      args: [minGrams.round().toString(), maxGrams.round().toString()],
-      fallback: 'من ${minGrams.round()} إلى ${maxGrams.round()} جم',
-    );
-  }
-  if (grams < 25) {
-    final int low = (grams - 2).round().clamp(1, 24);
-    final int high = (grams + 2).round().clamp(low + 1, 30);
-    return safeTr(
-      'foodScanner.approxWeightRange',
-      args: [low.toString(), high.toString()],
-      fallback: 'من $low إلى $high جم',
-    );
-  }
-  int low = ((grams * 0.93) / 5).round() * 5;
-  int high = ((grams * 1.07) / 5).round() * 5;
-  if (low < 5) low = 5;
-  if (high <= low) {
-    low = (low - 5).clamp(5, 99999);
-    high = low + 10;
-  }
-  return safeTr(
-    'foodScanner.approxWeightRange',
-    args: [low.toString(), high.toString()],
-    fallback: 'من $low إلى $high جم',
-  );
-}

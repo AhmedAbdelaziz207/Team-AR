@@ -119,7 +119,7 @@ class ScannerModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeBg = accent ?? FoodScannerTokens.navyDark;
+    final activeBg = accent ?? FoodScannerTokens.primary;
     return Material(
       color: selected ? activeBg : FoodScannerTokens.surfaceSubtle,
       borderRadius: BorderRadius.circular(12.r),
@@ -158,12 +158,12 @@ class ScannerModeTab extends StatelessWidget {
   }
 }
 
-class PlateScaleAnchorRow extends StatelessWidget {
-  final PlateSizeHint selected;
+class ContainerScaleAnchorRow extends StatelessWidget {
+  final ContainerSizeHint selected;
   final bool isDisabled;
-  final ValueChanged<PlateSizeHint> onChanged;
+  final ValueChanged<ContainerSizeHint> onChanged;
 
-  const PlateScaleAnchorRow({
+  const ContainerScaleAnchorRow({
     super.key,
     required this.selected,
     required this.isDisabled,
@@ -172,57 +172,38 @@ class PlateScaleAnchorRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const items = [
-      (PlateSizeHint.small, 'طبق صغير 20سم'),
-      (PlateSizeHint.medium, 'متوسط 26سم'),
-      (PlateSizeHint.large, 'كبير 30سم'),
-    ];
-    return Row(
-      children: items.map((entry) {
-        final isSel = selected == entry.$1;
-        return Expanded(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2.w),
-            child: InkWell(
-              onTap: isDisabled
-                  ? null
-                  : () {
-                      HapticFeedback.selectionClick();
-                      onChanged(entry.$1);
-                    },
-              borderRadius: BorderRadius.circular(9.r),
-              child: Container(
-                padding: EdgeInsets.symmetric(vertical: 7.h),
-                decoration: BoxDecoration(
-                  color: isSel
-                      ? FoodScannerTokens.primary.withValues(alpha: 0.12)
-                      : FoodScannerTokens.canvas,
-                  borderRadius: BorderRadius.circular(9.r),
-                  border: Border.all(
-                    color: isSel
-                        ? FoodScannerTokens.primary
-                        : FoodScannerTokens.borderSubtle,
-                  ),
-                ),
-                child: Text(
-                  entry.$2,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 10.sp,
-                    fontWeight: FontWeight.bold,
-                    color: isSel
-                        ? FoodScannerTokens.primary
-                        : FoodScannerTokens.inkSecondary,
-                  ),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: ContainerSizeHint.values.map((hint) {
+          final isSel = selected == hint;
+          return Padding(
+            padding: EdgeInsetsDirectional.only(end: 6.w),
+            child: ChoiceChip(
+              label: Text(
+                '${hint.labelAr} (${hint.shortHintAr})',
+                style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 10.5.sp,
+                  fontWeight: FontWeight.w700,
+                  color: isSel ? Colors.white : FoodScannerTokens.inkPrimary,
                 ),
               ),
+              selected: isSel,
+              selectedColor: FoodScannerTokens.primary,
+              backgroundColor: FoodScannerTokens.surfaceSubtle,
+              side: BorderSide.none,
+              visualDensity: VisualDensity.compact,
+              onSelected: isDisabled
+                  ? null
+                  : (_) {
+                      HapticFeedback.selectionClick();
+                      onChanged(hint);
+                    },
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 }

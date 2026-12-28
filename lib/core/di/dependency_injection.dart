@@ -226,6 +226,7 @@ Future<void> setupServiceLocator() async {
     getIt.registerFactory<DietDashboardCubit>(() => DietDashboardCubit(
           getIt<DietRepositoryV2>(),
           hydrationService: getIt<HydrationSyncService>(),
+          scannerRepo: getIt<FoodScannerRepository>(),
         ));
 
     // AI Food & Water Smart Scanner V3

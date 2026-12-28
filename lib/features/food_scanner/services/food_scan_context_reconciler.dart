@@ -98,12 +98,63 @@ class FoodScanContextReconciler {
   static FoodScanResult? updateItemGramsOnVisible(
     FoodScanResult visible,
     int index,
-    double grams,
-  ) {
+    double grams, {
+    bool markUserAdjusted = true,
+  }) {
     if (index < 0 || index >= visible.items.length) return null;
     final next = List<ScannedFoodItem>.from(visible.items);
-    next[index] = next[index].scaledToGrams(grams);
+    next[index] = next[index].scaledToGrams(
+      grams,
+      markUserAdjusted: markUserAdjusted,
+    );
     return visible.applyCalibration(items: next);
+  }
+
+  static const List<String> _discreteUnitKeywords = [
+    'عيش',
+    'خبز',
+    'رغيف',
+    'توست',
+    'بيض مسلوق',
+    'موز',
+    'تفاح',
+    'واي بروتين',
+    'سكوب',
+    'تمر',
+    'bread',
+    'toast',
+    'egg',
+    'banana',
+    'apple',
+    'whey',
+    'scoop',
+  ];
+
+  static bool _isDiscreteItem(ScannedFoodItem item) {
+    final text = '${item.nameAr} ${item.nameEn}'.toLowerCase();
+    return _discreteUnitKeywords.any(text.contains);
+  }
+
+  /// Rescales only unedited, non-discrete items when the trainee changes container size
+  /// (e.g. "وعاء عميق" or "علبة دليفري") to correct low visual weight estimates without
+  /// shrinking counted items like bread loaves, boiled eggs, or whey scoops.
+  static FoodScanResult rescaleForContainer(
+    FoodScanResult current,
+    ContainerSizeHint nextHint,
+  ) {
+    final prevFactor = current.containerSizeHint.volumeMultiplier;
+    final ratio = nextHint.volumeMultiplier / (prevFactor <= 0 ? 1.0 : prevFactor);
+    if ((ratio - 1.0).abs() < 0.01) {
+      return current.copyWith(containerSizeHint: nextHint);
+    }
+    final nextItems = current.items
+        .map((item) =>
+            (item.isUserAdjusted || _isDiscreteItem(item)) ? item : item.scaled(ratio))
+        .toList();
+    return current.applyCalibration(
+      items: nextItems,
+      containerSizeHint: nextHint,
+    );
   }
 
   static FoodScanResult addVerifiedItemOnVisible(
@@ -112,7 +163,7 @@ class FoodScanContextReconciler {
     double grams,
   ) {
     final next = List<ScannedFoodItem>.from(visible.items)
-      ..add(entry.toScannedItem(grams));
+      ..add(entry.toScannedItem(grams, isUserAdjusted: true));
     return visible.applyCalibration(items: next);
   }
 

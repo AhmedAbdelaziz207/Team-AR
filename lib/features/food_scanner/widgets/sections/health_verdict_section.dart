@@ -9,11 +9,13 @@ import 'package:team_ar/features/food_scanner/widgets/cards/verdict_and_plan_car
 class HealthVerdictSection extends StatelessWidget {
   final FoodScanResult result;
   final List<String> detectedAllergens;
+  final bool showAllergyBanner;
 
   const HealthVerdictSection({
     super.key,
     required this.result,
     this.detectedAllergens = const [],
+    this.showAllergyBanner = true,
   });
 
   @override
@@ -32,7 +34,7 @@ class HealthVerdictSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (allAllergens.isNotEmpty) ...[
+        if (showAllergyBanner && allAllergens.isNotEmpty) ...[
           AllergyDangerBanner(allergens: allAllergens),
           SizedBox(height: 10.h),
         ],
@@ -186,23 +188,23 @@ class HealthVerdictSection extends StatelessWidget {
   static _VerdictPalette _verdictPalette(HealthVerdict v, BuildContext ctx) =>
       switch (v) {
         HealthVerdict.ideal => _VerdictPalette(
-            bg: const Color(0xFFECFDF5),
-            border: const Color(0xFF6EE7B7),
-            accent: const Color(0xFF059669),
-            titleColor: const Color(0xFF065F46),
-            icon: Icons.verified_rounded,
+            bg: const Color(0xFFEDF7F4),
+            border: const Color(0xFFB7E0D5),
+            accent: const Color(0xFF0D7A5F),
+            titleColor: const Color(0xFF111827),
+            icon: Icons.verified_outlined,
             defaultTitle: safeTr(
               'foodScanner.verdictIdealDefault',
-              fallback: 'اختيار صحي ممتاز لهدفك الرياضي',
+              fallback: 'اختيار صحي ممتاز لهدفك',
               context: ctx,
             ),
           ),
         HealthVerdict.moderate => _VerdictPalette(
-            bg: const Color(0xFFFFFBEB),
-            border: const Color(0xFFFCD34D),
-            accent: const Color(0xFFD97706),
-            titleColor: const Color(0xFF92400E),
-            icon: Icons.thumb_up_alt_rounded,
+            bg: const Color(0xFFFEF6EC),
+            border: const Color(0xFFF6D4A6),
+            accent: const Color(0xFFB45309),
+            titleColor: const Color(0xFF111827),
+            icon: Icons.thumb_up_alt_outlined,
             defaultTitle: safeTr(
               'foodScanner.verdictModerateDefault',
               fallback: 'مناسبة مع مراعاة حجم الحصة',
@@ -210,10 +212,10 @@ class HealthVerdictSection extends StatelessWidget {
             ),
           ),
         HealthVerdict.caution => _VerdictPalette(
-            bg: const Color(0xFFFFF7ED),
-            border: const Color(0xFFFDBA74),
-            accent: const Color(0xFFEA580C),
-            titleColor: const Color(0xFF9A3412),
+            bg: const Color(0xFFFEF6EC),
+            border: const Color(0xFFF6D4A6),
+            accent: const Color(0xFFB45309),
+            titleColor: const Color(0xFF111827),
             icon: Icons.warning_amber_rounded,
             defaultTitle: safeTr(
               'foodScanner.verdictCautionDefault',
@@ -223,10 +225,10 @@ class HealthVerdictSection extends StatelessWidget {
           ),
         HealthVerdict.avoid => _VerdictPalette(
             bg: const Color(0xFFFEF2F2),
-            border: const Color(0xFFFCA5A5),
+            border: const Color(0xFFFECACA),
             accent: const Color(0xFFDC2626),
             titleColor: const Color(0xFF991B1B),
-            icon: Icons.dangerous_rounded,
+            icon: Icons.dangerous_outlined,
             defaultTitle: safeTr(
               'foodScanner.verdictAvoidDefault',
               fallback: 'غير مناسبة لخطتك أو بها تحذير حساسية',
@@ -246,9 +248,9 @@ class HealthVerdictSection extends StatelessWidget {
       };
 
   static Color _glycemicColor(GlycemicLoadLevel g) => switch (g) {
-        GlycemicLoadLevel.low => const Color(0xFF059669),
-        GlycemicLoadLevel.medium => const Color(0xFFD97706),
-        GlycemicLoadLevel.high => const Color(0xFFDC2626),
+        GlycemicLoadLevel.low => const Color(0xFF0D7A5F),
+        GlycemicLoadLevel.medium => const Color(0xFFB45309),
+        GlycemicLoadLevel.high => const Color(0xFFB45309),
       };
 
   static String _processingLabel(ProcessingLevel p, BuildContext ctx) =>
@@ -271,9 +273,9 @@ class HealthVerdictSection extends StatelessWidget {
       };
 
   static Color _processingColor(ProcessingLevel p) => switch (p) {
-        ProcessingLevel.whole => const Color(0xFF059669),
-        ProcessingLevel.minimallyProcessed => const Color(0xFF0284C7),
-        ProcessingLevel.ultraProcessed => const Color(0xFFDC2626),
+        ProcessingLevel.whole => const Color(0xFF0D7A5F),
+        ProcessingLevel.minimallyProcessed => const Color(0xFF4B5563),
+        ProcessingLevel.ultraProcessed => const Color(0xFFB45309),
       };
 }
 

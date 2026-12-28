@@ -1,16 +1,23 @@
 import 'package:team_ar/features/food_scanner/models/food_scan_components.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_enums.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_json_mapper.dart';
+import 'package:team_ar/features/food_scanner/models/food_scan_math.dart';
+import 'package:team_ar/features/food_scanner/models/nutrition_format.dart';
 
 export 'package:team_ar/features/food_scanner/models/food_scan_components.dart';
 export 'package:team_ar/features/food_scanner/models/food_scan_enums.dart';
+export 'package:team_ar/features/food_scanner/models/nutrition_format.dart';
 
 /// Complete nutrition + hydration analysis, health verdict, calibration, and plan-sync state.
+/// Single source of truth: whenever [items] is non-empty, ALL totals (incl. fiber,
+/// saturated fat, sugar, sodium, weight range, and calorie range) equal the exact sum
+/// of [items] plus applied [quickAdjustments].
 class FoodScanResult {
   final String id;
   final bool isFood;
   final ScanMode scanMode;
   final ScanSourceType sourceType;
+  final ContainerSizeHint containerSizeHint;
   final String mealNameAr;
   final String mealNameEn;
   final String cookingMethodAr;
@@ -23,6 +30,8 @@ class FoodScanResult {
   final String containerLabelAr;
   final int fillLevelPct;
   final double totalCalories;
+  final double? caloriesMin;
+  final double? caloriesMax;
   final double proteinG;
   final double carbsG;
   final double fatsG;
@@ -68,6 +77,7 @@ class FoodScanResult {
     required this.isFood,
     this.scanMode = ScanMode.plate,
     this.sourceType = ScanSourceType.aiPlate,
+    this.containerSizeHint = ContainerSizeHint.mediumPlate,
     required this.mealNameAr,
     required this.mealNameEn,
     this.cookingMethodAr = '',
@@ -80,6 +90,8 @@ class FoodScanResult {
     this.containerLabelAr = '',
     this.fillLevelPct = 0,
     required this.totalCalories,
+    this.caloriesMin,
+    this.caloriesMax,
     required this.proteinG,
     required this.carbsG,
     required this.fatsG,
@@ -130,22 +142,112 @@ class FoodScanResult {
   bool get isPureWater =>
       drinkType == DrinkType.pureWater && totalCalories <= 2;
 
-  /// Percentage of meal calories derived from protein (crucial for cutting/athletes).
+  bool get isExactMeasurement =>
+      sourceType == ScanSourceType.barcode ||
+      sourceType == ScanSourceType.verifiedDb ||
+      sourceType == ScanSourceType.waterQuick ||
+      (items.isNotEmpty && items.every((i) => i.isUserAdjusted));
+
+  double get effectiveWeightMinGrams {
+    if (isExactMeasurement) return round1(estimatedWeightGrams);
+    if (weightMinGrams != null &&
+        weightMinGrams! > 0 &&
+        weightMinGrams! <= estimatedWeightGrams) {
+      return round1(weightMinGrams!);
+    }
+    return nonNeg1(estimatedWeightGrams * 0.90);
+  }
+
+  double get effectiveWeightMaxGrams {
+    if (isExactMeasurement) return round1(estimatedWeightGrams);
+    if (weightMaxGrams != null &&
+        weightMaxGrams! >= estimatedWeightGrams &&
+        weightMaxGrams! > 0) {
+      return round1(weightMaxGrams!);
+    }
+    return nonNeg1(estimatedWeightGrams * 1.15);
+  }
+
+  double get effectiveCaloriesMin {
+    if (isExactMeasurement) return round1(totalCalories);
+    if (caloriesMin != null && caloriesMin! >= 0 && caloriesMin! <= totalCalories) {
+      return round1(caloriesMin!);
+    }
+    if (estimatedWeightGrams <= 0) return round1(totalCalories);
+    return nonNeg1(totalCalories * (effectiveWeightMinGrams / estimatedWeightGrams));
+  }
+
+  double get effectiveCaloriesMax {
+    if (isExactMeasurement) return round1(totalCalories);
+    if (caloriesMax != null && caloriesMax! >= totalCalories) {
+      return round1(caloriesMax!);
+    }
+    if (estimatedWeightGrams <= 0) return round1(totalCalories);
+    return nonNeg1(totalCalories * (effectiveWeightMaxGrams / estimatedGramsOr1));
+  }
+
+  double get estimatedGramsOr1 =>
+      estimatedWeightGrams > 0 ? estimatedWeightGrams : 1;
+
+  bool get hasCalorieRange =>
+      !isExactMeasurement && (effectiveCaloriesMax - effectiveCaloriesMin) > 5;
+
+  /// Percentage of meal calories derived from protein.
   double get proteinDensityPct => totalCalories <= 0
       ? 0
       : ((proteinG * 4) / totalCalories * 100).clamp(0, 100);
 
-  String get approxWeightRangeAr => formatApproxWeightRangeAr(
+  String get approxWeightRangeAr => NutritionFormat.weightRange(
         estimatedWeightGrams,
-        minGrams: weightMinGrams,
-        maxGrams: weightMaxGrams,
-        exactLabel: scanMode != ScanMode.plate || sourceType.isZeroAi,
+        min: effectiveWeightMinGrams,
+        max: effectiveWeightMaxGrams,
+        exact: isExactMeasurement || scanMode != ScanMode.plate,
       );
+
+  String get calorieRangeLabelAr => NutritionFormat.kcalRange(
+        totalCalories,
+        min: effectiveCaloriesMin,
+        max: effectiveCaloriesMax,
+      );
+
+  /// Identifies the least-certain ingredient so users know exactly what to verify.
+  ScannedFoodItem? get lowestConfidenceItem {
+    if (items.isEmpty) return null;
+    ScannedFoodItem lowest = items.first;
+    for (final item in items.skip(1)) {
+      if (item.confidencePct < lowest.confidencePct) {
+        lowest = item;
+      }
+    }
+    return lowest;
+  }
+
+  IngredientConfidenceTier get overallConfidenceTier {
+    if (isExactMeasurement) return IngredientConfidenceTier.high;
+    return IngredientConfidenceTier.fromPct(confidenceScore);
+  }
+
+  /// Replaces vague "88%" with transparent tier + reason.
+  String get confidenceSummaryAr {
+    if (sourceType == ScanSourceType.barcode) return 'باركود موثّق من المصنّع';
+    if (sourceType == ScanSourceType.verifiedDb) return 'قاعدة غذائية موثّقة';
+    if (sourceType == ScanSourceType.waterQuick) return 'حجم محدّد يدوياً';
+    if (items.isNotEmpty && items.every((i) => i.isUserAdjusted)) {
+      return 'أوزان مضبوطة يدوياً';
+    }
+    final tierLabel = NutritionFormat.confidenceTierLabel(overallConfidenceTier);
+    final lowest = lowestConfidenceItem;
+    if (lowest != null && lowest.confidencePct < 88 && !lowest.isUserAdjusted) {
+      return '$tierLabel • راجع: ${lowest.nameAr}';
+    }
+    return tierLabel;
+  }
 
   FoodScanResult copyWith({
     String? id,
     ScanMode? scanMode,
     ScanSourceType? sourceType,
+    ContainerSizeHint? containerSizeHint,
     String? mealNameAr,
     String? mealNameEn,
     String? cookingMethodAr,
@@ -158,6 +260,8 @@ class FoodScanResult {
     String? containerLabelAr,
     int? fillLevelPct,
     double? totalCalories,
+    double? caloriesMin,
+    double? caloriesMax,
     double? proteinG,
     double? carbsG,
     double? fatsG,
@@ -203,6 +307,7 @@ class FoodScanResult {
         isFood: isFood,
         scanMode: scanMode ?? this.scanMode,
         sourceType: sourceType ?? this.sourceType,
+        containerSizeHint: containerSizeHint ?? this.containerSizeHint,
         mealNameAr: mealNameAr ?? this.mealNameAr,
         mealNameEn: mealNameEn ?? this.mealNameEn,
         cookingMethodAr: cookingMethodAr ?? this.cookingMethodAr,
@@ -215,6 +320,8 @@ class FoodScanResult {
         containerLabelAr: containerLabelAr ?? this.containerLabelAr,
         fillLevelPct: fillLevelPct ?? this.fillLevelPct,
         totalCalories: totalCalories ?? this.totalCalories,
+        caloriesMin: caloriesMin ?? this.caloriesMin,
+        caloriesMax: caloriesMax ?? this.caloriesMax,
         proteinG: proteinG ?? this.proteinG,
         carbsG: carbsG ?? this.carbsG,
         fatsG: fatsG ?? this.fatsG,
@@ -258,97 +365,21 @@ class FoodScanResult {
         imagePath: imagePath ?? this.imagePath,
       );
 
-  /// Returns a portion-scaled copy without mutating the base scan.
-  FoodScanResult scaled(double factor) {
-    if (factor == 1.0) return this;
-    return copyWith(
-      estimatedWeightGrams: round1(estimatedWeightGrams * factor),
-      weightMinGrams:
-          weightMinGrams != null ? round1(weightMinGrams! * factor) : null,
-      weightMaxGrams:
-          weightMaxGrams != null ? round1(weightMaxGrams! * factor) : null,
-      waterMl: round1(waterMl * factor),
-      totalCalories: round1(totalCalories * factor),
-      proteinG: round1(proteinG * factor),
-      carbsG: round1(carbsG * factor),
-      fatsG: round1(fatsG * factor),
-      saturatedFatG: round1(saturatedFatG * factor),
-      fiberG: round1(fiberG * factor),
-      sugarG: round1(sugarG * factor),
-      sodiumMg: round1(sodiumMg * factor),
-      items: items.map((e) => e.scaled(factor)).toList(),
-      isCalibratedByUser: true,
-    );
-  }
+  FoodScanResult withRecomputedTotals() => FoodScanMath.recompute(this);
 
-  /// Deterministically applies edited [items] and/or toggled [quickAdjustments].
+  FoodScanResult scaled(double factor) => FoodScanMath.scale(this, factor);
+
   FoodScanResult applyCalibration({
     List<ScannedFoodItem>? items,
     List<QuickCalibrationAdjustment>? quickAdjustments,
-  }) {
-    final nextAdjustments = quickAdjustments ?? this.quickAdjustments;
-    final nextSums = _sumApplied(nextAdjustments);
-
-    if (items != null) {
-      final baseW = items.fold<double>(0, (s, i) => s + i.estimatedGrams);
-      final baseCal = items.fold<double>(0, (s, i) => s + i.calories);
-      final baseP = items.fold<double>(0, (s, i) => s + i.proteinG);
-      final baseC = items.fold<double>(0, (s, i) => s + i.carbsG);
-      final baseF = items.fold<double>(0, (s, i) => s + i.fatsG);
-
-      final prevW = this.items.fold<double>(0, (s, i) => s + i.estimatedGrams);
-      final ratio = prevW > 0 ? (baseW / prevW) : 1.0;
-
-      return copyWith(
+    ContainerSizeHint? containerSizeHint,
+  }) =>
+      FoodScanMath.applyCalibration(
+        this,
         items: items,
-        quickAdjustments: nextAdjustments,
-        estimatedWeightGrams: nonNeg1(baseW + nextSums.$1),
-        weightMinGrams: 0,
-        weightMaxGrams: 0,
-        totalCalories: nonNeg1(baseCal + nextSums.$2),
-        proteinG: nonNeg1(baseP + nextSums.$3),
-        carbsG: nonNeg1(baseC + nextSums.$4),
-        fatsG: nonNeg1(baseF + nextSums.$5),
-        fiberG: nonNeg1(fiberG * ratio),
-        sugarG: nonNeg1(sugarG * ratio),
-        saturatedFatG: nonNeg1(saturatedFatG * ratio),
-        sodiumMg: nonNeg1(sodiumMg * ratio),
-        isCalibratedByUser: true,
-        isSynced: false,
+        quickAdjustments: quickAdjustments,
+        containerSizeHint: containerSizeHint,
       );
-    }
-
-    final prevSums = _sumApplied(this.quickAdjustments);
-    return copyWith(
-      quickAdjustments: nextAdjustments,
-      estimatedWeightGrams:
-          nonNeg1(estimatedWeightGrams - prevSums.$1 + nextSums.$1),
-      weightMinGrams: 0,
-      weightMaxGrams: 0,
-      totalCalories: nonNeg1(totalCalories - prevSums.$2 + nextSums.$2),
-      proteinG: nonNeg1(proteinG - prevSums.$3 + nextSums.$3),
-      carbsG: nonNeg1(carbsG - prevSums.$4 + nextSums.$4),
-      fatsG: nonNeg1(fatsG - prevSums.$5 + nextSums.$5),
-      isCalibratedByUser: true,
-      isSynced: false,
-    );
-  }
-
-  static (double, double, double, double, double) _sumApplied(
-    List<QuickCalibrationAdjustment> adjustments,
-  ) {
-    double w = 0, cal = 0, p = 0, c = 0, f = 0;
-    for (final adj in adjustments) {
-      if (adj.applied) {
-        w += adj.deltaWeightG;
-        cal += adj.deltaCalories;
-        p += adj.deltaProteinG;
-        c += adj.deltaCarbsG;
-        f += adj.deltaFatsG;
-      }
-    }
-    return (w, cal, p, c, f);
-  }
 
   factory FoodScanResult.fromJson(Map<String, dynamic> json) =>
       FoodScanJsonMapper.fromJson(json);

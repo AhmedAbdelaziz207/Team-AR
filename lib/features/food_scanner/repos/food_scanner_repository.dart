@@ -66,6 +66,7 @@ class FoodScannerRepository {
     File imageFile, {
     ScanMode scanMode = ScanMode.plate,
     PlateSizeHint plateSizeHint = PlateSizeHint.medium,
+    ContainerSizeHint containerSizeHint = ContainerSizeHint.mediumPlate,
     String? userNote,
     TraineeDietContext? traineeContext,
     bool autoSave = true,
@@ -74,6 +75,7 @@ class FoodScannerRepository {
       imageFile,
       scanMode: scanMode,
       plateSizeHint: plateSizeHint,
+      containerSizeHint: containerSizeHint,
       userNote: userNote,
       traineeContext: traineeContext,
     );

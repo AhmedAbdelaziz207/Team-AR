@@ -42,29 +42,45 @@ class VerifiedFoodEntry {
     this.glycemicLoad = GlycemicLoadLevel.low,
   });
 
-  ScannedFoodItem toScannedItem(double grams) {
+  ScannedFoodItem toScannedItem(
+    double grams, {
+    bool isUserAdjusted = false,
+  }) {
     final ratio = grams / 100.0;
+    final roundedG = round1(grams);
     return ScannedFoodItem(
       nameAr: nameAr,
       nameEn: nameEn,
-      estimatedGrams: round1(grams),
+      estimatedGrams: roundedG,
+      weightMinGrams: roundedG,
+      weightMaxGrams: roundedG,
       calories: round1(kcalPer100 * ratio),
       proteinG: round1(proteinPer100 * ratio),
       carbsG: round1(carbsPer100 * ratio),
       fatsG: round1(fatsPer100 * ratio),
+      saturatedFatG: round1(fatsPer100 * ratio * 0.25),
+      fiberG: round1(fiberPer100 * ratio),
+      sugarG: round1(sugarPer100 * ratio),
+      sodiumMg: round1(sodiumMgPer100 * ratio),
+      confidencePct: isUserAdjusted ? 100 : 98,
+      confidenceReasonAr: isUserAdjusted
+          ? 'تم تحديد الوزن يدوياً'
+          : 'قيمة مرجعية من قاعدة الأطعمة الموثّقة',
+      isUserAdjusted: isUserAdjusted,
     );
   }
 
   FoodScanResult toVerifiedScanResult({double? customGrams}) {
     final grams = (customGrams ?? defaultServingG).clamp(1.0, 3000.0);
-    final ratio = grams / 100.0;
-    final kcal = round1(kcalPer100 * ratio);
-    final p = round1(proteinPer100 * ratio);
-    final c = round1(carbsPer100 * ratio);
-    final f = round1(fatsPer100 * ratio);
-    final fiber = round1(fiberPer100 * ratio);
-    final sugar = round1(sugarPer100 * ratio);
-    final sodium = round1(sodiumMgPer100 * ratio);
+    final item = toScannedItem(grams);
+    final kcal = item.calories;
+    final p = item.proteinG;
+    final c = item.carbsG;
+    final f = item.fatsG;
+    final satFat = item.saturatedFatG;
+    final fiber = item.fiberG;
+    final sugar = item.sugarG;
+    final sodium = item.sodiumMg;
     final now = DateTime.now();
 
     final isPureWater = drinkType == DrinkType.pureWater && kcal <= 1;
@@ -92,18 +108,21 @@ class VerifiedFoodEntry {
       mealNameAr: nameAr,
       mealNameEn: nameEn,
       cookingMethodAr: servingHintAr,
-      estimatedWeightGrams: round1(grams),
-      weightMinGrams: round1(grams),
-      weightMaxGrams: round1(grams),
-      waterMl: isDrink ? round1(grams) : 0,
+      estimatedWeightGrams: item.estimatedGrams,
+      weightMinGrams: item.estimatedGrams,
+      weightMaxGrams: item.estimatedGrams,
+      waterMl: isDrink ? item.estimatedGrams : 0,
       hydrationFactor: drinkType?.defaultHydrationFactor ?? 1.0,
       drinkType: drinkType,
       containerLabelAr: isDrink ? servingHintAr : '',
       fillLevelPct: isDrink ? 100 : 0,
       totalCalories: kcal,
+      caloriesMin: kcal,
+      caloriesMax: kcal,
       proteinG: p,
       carbsG: c,
       fatsG: f,
+      saturatedFatG: satFat,
       fiberG: fiber,
       sugarG: sugar,
       sodiumMg: sodium,
@@ -113,29 +132,29 @@ class VerifiedFoodEntry {
       processingLevel: processingLevel,
       healthVerdict: verdict,
       verdictTitleAr: isPureWater
-          ? 'ترطيب مثالي بدون سعرات 💧'
+          ? 'ترطيب مثالي بدون سعرات'
           : (healthScore >= 8
               ? 'خيار رياضي ممتاز من القاعدة الموثّقة'
               : 'مناسب مع مراقبة حجم الحصة'),
       verdictSummaryAr:
-          'تم الحساب مباشرةً من جدول القيم الغذائية الموثّق (USDA / المعهد القومي للتغذية) بنسبة دقة عالية دون استهلاك رصيد الذكاء الاصطناعي.',
+          'تم الحساب مباشرةً من جدول القيم الغذائية الموثّق (USDA / المعهد القومي للتغذية) دون استهلاك رصيد الكاميرا.',
       prosAr: [
-        if (p >= 20) 'غني بالبروتين (${p.toStringAsFixed(0)} جم)',
-        if (fiber >= 4) 'مصدر جيد للألياف (${fiber.toStringAsFixed(1)} جم)',
-        if (isPureWater) 'يرفع معدل الترطيب اليومي بـ ${grams.round()} مل',
+        if (p >= 20) 'غني بالبروتين (${NutritionFormat.grams(p)})',
+        if (fiber >= 4) 'مصدر جيد للألياف (${NutritionFormat.grams(fiber)})',
+        if (isPureWater) 'يرفع معدل الترطيب اليومي بـ ${NutritionFormat.volumeMl(grams)}',
       ],
       consAr: [
-        if (sugar >= 18) 'سكريات مرتفعة (${sugar.toStringAsFixed(0)} جم)',
-        if (f >= 22) 'دهون مرتفعة (${f.toStringAsFixed(0)} جم)',
+        if (sugar >= 18) 'سكريات مرتفعة (${NutritionFormat.grams(sugar)})',
+        if (f >= 22) 'دهون مرتفعة (${NutritionFormat.grams(f)})',
       ],
       coachTipAr: isPureWater
           ? 'الالتزام بالمياه يرفع الأداء الرياضي والحرق طوال اليوم.'
-          : 'يمكنك تعديل الجرامات بدقة من قسم المكونات لمطابقة ميزان المطبخ 100%.',
+          : 'يمكنك تعديل الجرامات مباشرةً من قائمة المكونات لمطابقة ميزان المطبخ.',
       quickAdjustments: VerifiedEgyptianDishesCatalog.buildHiddenCalorieChips(
         nameAr,
         isDrink: isDrink,
       ),
-      items: [toScannedItem(grams)],
+      items: [item],
       scannedAt: now,
     );
   }

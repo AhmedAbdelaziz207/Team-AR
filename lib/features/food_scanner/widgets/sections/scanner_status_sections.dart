@@ -78,8 +78,8 @@ class TodayBudgetBanner extends StatelessWidget {
                     ),
                     Text(
                       targetP > 0
-                          ? 'بروتين متبقي ${remP.round()}g • مستهلك ${consumedCal.round()}/${targetCal.round()}'
-                          : 'P ${totals.proteinG.round()}g • C ${totals.carbsG.round()}g • F ${totals.fatsG.round()}g (${totals.mealsCount} وجبات)',
+                          ? 'بروتين متبقي ${NutritionFormat.grams(remP)} • مستهلك ${consumedCal.round()}/${targetCal.round()}'
+                          : 'ب ${NutritionFormat.grams(totals.proteinG)} • ك ${NutritionFormat.grams(totals.carbsG)} • د ${NutritionFormat.grams(totals.fatsG)} (${totals.mealsCount} وجبات)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -265,23 +265,16 @@ class AnalyzingShimmerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(16.w),
-      decoration: BoxDecoration(
-        color: FoodScannerTokens.surface,
-        borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(
-          color: FoodScannerTokens.primary.withValues(alpha: 0.3),
-        ),
-      ),
+    return ScannerCard(
       child: Column(
         children: [
           if (imageFile != null) ...[
             ClipRRect(
-              borderRadius: BorderRadius.circular(14.r),
+              borderRadius:
+                  BorderRadius.circular(FoodScannerTokens.controlRadius),
               child: Image.file(
                 imageFile!,
-                height: 150.h,
+                height: 140.h,
                 width: double.infinity,
                 fit: BoxFit.cover,
                 cacheWidth: 600,
@@ -335,18 +328,12 @@ class EmptyInstructionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(16.w),
-      decoration: BoxDecoration(
-        color: FoodScannerTokens.surface,
-        borderRadius: BorderRadius.circular(16.r),
-        border: Border.all(color: FoodScannerTokens.borderSubtle),
-      ),
+    return ScannerCard(
       child: Column(
         children: [
           Icon(
-            Icons.auto_awesome_rounded,
-            size: 34.sp,
+            Icons.camera_alt_outlined,
+            size: 32.sp,
             color: FoodScannerTokens.primary,
           ),
           SizedBox(height: 8.h),

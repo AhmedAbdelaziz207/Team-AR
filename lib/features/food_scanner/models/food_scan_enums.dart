@@ -29,6 +29,89 @@ enum PlateSizeHint {
   String get apiValue => name;
 }
 
+/// Interactive container shape & size question shown both before scanning and
+/// directly on the result screen to correct systematic VLM underestimation.
+enum ContainerSizeHint {
+  smallBowl,
+  mediumPlate,
+  largePlate,
+  deepBowl,
+  takeoutBox;
+
+  String get apiValue => switch (this) {
+        ContainerSizeHint.smallBowl => 'small_bowl',
+        ContainerSizeHint.mediumPlate => 'medium_plate',
+        ContainerSizeHint.largePlate => 'large_plate',
+        ContainerSizeHint.deepBowl => 'deep_bowl',
+        ContainerSizeHint.takeoutBox => 'takeout_box',
+      };
+
+  String get labelAr => switch (this) {
+        ContainerSizeHint.smallBowl => 'صحن صغير',
+        ContainerSizeHint.mediumPlate => 'طبق وسط',
+        ContainerSizeHint.largePlate => 'طبق كبير',
+        ContainerSizeHint.deepBowl => 'وعاء عميق',
+        ContainerSizeHint.takeoutBox => 'علبة دليفري',
+      };
+
+  String get shortHintAr => switch (this) {
+        ContainerSizeHint.smallBowl => '20 سم',
+        ContainerSizeHint.mediumPlate => '26 سم',
+        ContainerSizeHint.largePlate => '30 سم',
+        ContainerSizeHint.deepBowl => 'عمق عالٍ',
+        ContainerSizeHint.takeoutBox => 'حصة مطعم',
+      };
+
+  /// Calibrated volumetric multiplier relative to a standard flat medium plate.
+  double get volumeMultiplier => switch (this) {
+        ContainerSizeHint.smallBowl => 0.80,
+        ContainerSizeHint.mediumPlate => 1.00,
+        ContainerSizeHint.largePlate => 1.22,
+        ContainerSizeHint.deepBowl => 1.18,
+        ContainerSizeHint.takeoutBox => 1.25,
+      };
+
+  /// Corresponding capture [PlateSizeHint] for backend backward compatibility.
+  PlateSizeHint get asPlateHint => switch (this) {
+        ContainerSizeHint.smallBowl => PlateSizeHint.small,
+        ContainerSizeHint.mediumPlate => PlateSizeHint.medium,
+        ContainerSizeHint.largePlate ||
+        ContainerSizeHint.deepBowl ||
+        ContainerSizeHint.takeoutBox =>
+          PlateSizeHint.large,
+      };
+
+  static ContainerSizeHint fromString(String? raw) {
+    switch (raw?.trim().toLowerCase()) {
+      case 'small_bowl':
+      case 'small':
+        return ContainerSizeHint.smallBowl;
+      case 'large_plate':
+      case 'large':
+        return ContainerSizeHint.largePlate;
+      case 'deep_bowl':
+        return ContainerSizeHint.deepBowl;
+      case 'takeout_box':
+        return ContainerSizeHint.takeoutBox;
+      default:
+        return ContainerSizeHint.mediumPlate;
+    }
+  }
+}
+
+/// Clear qualitative confidence tier replacing vague lone percentages.
+enum IngredientConfidenceTier {
+  high,
+  medium,
+  low;
+
+  static IngredientConfidenceTier fromPct(int pct) {
+    if (pct >= 85) return IngredientConfidenceTier.high;
+    if (pct >= 65) return IngredientConfidenceTier.medium;
+    return IngredientConfidenceTier.low;
+  }
+}
+
 /// Transparent provenance of how nutrition / hydration numbers were derived.
 enum ScanSourceType {
   aiPlate,

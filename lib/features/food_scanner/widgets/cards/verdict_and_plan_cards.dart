@@ -156,10 +156,8 @@ class MacroDeltaPill extends StatelessWidget {
     final prefix = delta > 0 ? '+' : '';
     final isClose = delta.abs() <= 10;
     final color = isClose
-        ? const Color(0xFF059669)
-        : delta > 0
-            ? const Color(0xFFD97706)
-            : const Color(0xFF2563EB);
+        ? const Color(0xFF0D7A5F)
+        : const Color(0xFFB45309);
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
@@ -246,7 +244,7 @@ class RemainingBudgetBar extends StatelessWidget {
             minHeight: 7.h,
             backgroundColor: const Color(0xFFE2E8F0),
             valueColor: AlwaysStoppedAnimation<Color>(
-              isOver ? const Color(0xFFDC2626) : const Color(0xFF10B981),
+              isOver ? const Color(0xFFB45309) : const Color(0xFF0D7A5F),
             ),
           ),
         ),

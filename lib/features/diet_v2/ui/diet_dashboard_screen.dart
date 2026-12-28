@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/core/routing/routes.dart';
 import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/core/widgets/app_bar_back_button.dart';
@@ -10,6 +11,7 @@ import '../logic/diet_dashboard_cubit.dart';
 import '../models/diet_plan_model.dart';
 import '../models/meal_ingredient_model.dart';
 import '../models/meal_model.dart';
+import '../widgets/scanned_meals_diary_strip.dart';
 import '../../workout_v2/widgets/workout_day_switcher_bar.dart';
 
 class DietDashboardScreen extends StatelessWidget {
@@ -222,13 +224,44 @@ class _DietDashboardContentState extends State<_DietDashboardContent>
 
                 SizedBox(height: 14.h),
 
-                // 2. Water Intake Tracker Card
+                // 2. Water Intake Tracker Card (with Undo)
                 _WaterIntakeCard(
                   consumed: state.waterConsumedLiters,
                   target: plan.waterTargetLiters,
                   progress: state.waterProgress,
-                  onAddWater: (val) =>
-                      context.read<DietDashboardCubit>().addWater(val),
+                  onAddWater: (val) async {
+                    final cubit = context.read<DietDashboardCubit>();
+                    final entryId = await cubit.addWater(val);
+                    if (!context.mounted || entryId == null) return;
+                    final messenger = ScaffoldMessenger.of(context);
+                    messenger.hideCurrentSnackBar();
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'تمت إضافة ${(val * 1000).round()} مل مياه',
+                          style: const TextStyle(fontFamily: 'Cairo'),
+                        ),
+                        action: SnackBarAction(
+                          label: 'تراجع',
+                          onPressed: () => cubit.undoWater(entryId),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                SizedBox(height: 14.h),
+
+                // 2b. Synced Scanned Meals Summary + Quick Camera Entry
+                ScannedMealsDiaryStrip(
+                  meals: state.extraScannedMeals,
+                  onOpenCamera: () async {
+                    await Navigator.of(context).pushNamed(Routes.foodScanner);
+                    if (!context.mounted) return;
+                    await context
+                        .read<DietDashboardCubit>()
+                        .refreshScannedAndWater();
+                  },
                 ),
 
                 SizedBox(height: 18.h),

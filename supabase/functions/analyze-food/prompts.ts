@@ -73,19 +73,35 @@ export const NUTRITION_SCHEMA = {
           name_ar: { type: "STRING" },
           name_en: { type: "STRING" },
           estimated_grams: { type: "NUMBER" },
+          weight_min_grams: { type: "NUMBER" },
+          weight_max_grams: { type: "NUMBER" },
           calories: { type: "NUMBER" },
           protein_g: { type: "NUMBER" },
           carbs_g: { type: "NUMBER" },
           fats_g: { type: "NUMBER" },
+          saturated_fat_g: { type: "NUMBER" },
+          fiber_g: { type: "NUMBER" },
+          sugar_g: { type: "NUMBER" },
+          sodium_mg: { type: "NUMBER" },
+          confidence_pct: { type: "INTEGER" },
+          confidence_reason_ar: { type: "STRING" },
         },
         required: [
           "name_ar",
           "name_en",
           "estimated_grams",
+          "weight_min_grams",
+          "weight_max_grams",
           "calories",
           "protein_g",
           "carbs_g",
           "fats_g",
+          "saturated_fat_g",
+          "fiber_g",
+          "sugar_g",
+          "sodium_mg",
+          "confidence_pct",
+          "confidence_reason_ar",
         ],
       },
     },
@@ -135,18 +151,23 @@ function buildTraineeContextBlock(
   traineeContext: unknown,
   userNote: string,
   plateSizeHint: string,
+  containerSizeHint: string,
   learnedPriors: LearnedFoodPrior[],
   scanMode: ScanModeApi,
 ): string {
   const parts: string[] = [];
 
-  if (plateSizeHint.length > 0) {
-    const scaleDesc = plateSizeHint === "small"
-      ? "SMALL plate/bowl (~20 cm diameter)"
-      : plateSizeHint === "large"
-      ? "LARGE dinner plate/bowl (~30 cm diameter)"
+  if (containerSizeHint.length > 0 || plateSizeHint.length > 0) {
+    const scaleDesc = containerSizeHint === "small_bowl" || plateSizeHint === "small"
+      ? "SMALL bowl/plate (~20 cm diameter)"
+      : containerSizeHint === "deep_bowl"
+      ? "DEEP BOWL (high vertical fill depth — DO NOT underestimate hidden volume under the top layer!)"
+      : containerSizeHint === "takeout_box"
+      ? "RESTAURANT TAKEOUT BOX (typically tightly packed 1.2x–1.35x larger than a home plate!)"
+      : containerSizeHint === "large_plate" || plateSizeHint === "large"
+      ? "LARGE dinner plate (~30 cm diameter)"
       : "STANDARD medium plate (~26 cm diameter)";
-    parts.push(`USER-CONFIRMED PLATE SCALE ANCHOR: ${scaleDesc}. Use this exact reference size when estimating grams!`);
+    parts.push(`USER-CONFIRMED CONTAINER SCALE ANCHOR: ${scaleDesc}. Account for vessel depth and fill height when estimating per-ingredient grams!`);
   }
 
   if (userNote.trim().length > 0) {
@@ -208,8 +229,9 @@ export function buildPrompt(
   plateSizeHint: string,
   locale: "ar" | "en" = "ar",
   learnedPriors: LearnedFoodPrior[] = [],
+  containerSizeHint = "",
 ): string {
-  const contextBlock = buildTraineeContextBlock(traineeContext, userNote, plateSizeHint, learnedPriors, scanMode);
+  const contextBlock = buildTraineeContextBlock(traineeContext, userNote, plateSizeHint, containerSizeHint, learnedPriors, scanMode);
   const langRule = locale === "en"
     ? "OUTPUT LANGUAGE: Write ALL descriptive *_ar fields and allergy_warnings in concise natural ENGLISH (keep JSON keys unchanged)."
     : "OUTPUT LANGUAGE: Write ALL *_ar fields and allergy_warnings in concise natural ARABIC (short, punchy, sports-coach tone).";
@@ -262,8 +284,10 @@ TASK (PLATE / MEAL PHOTO MODE):
    - Use strict cooked volumetric anchors:
      * Baladi bread loaf ~95g (~255 kcal); cooked white/basmati rice 100g ~130 kcal / 28g C (NEVER use dry rice calories for cooked rice!); cooked pasta 100g ~131 kcal; skinless grilled chicken breast 100g ~165 kcal / 31g P vs fried/pane ~260+ kcal; boiled egg 50g ~78 kcal; 1 tbsp oil/ghee = 14g ~124 kcal; 1 tbsp tahini = 15g ~90 kcal; Koshari medium bowl ~380g; Foul with oil/tahini carries hidden fat.
    - Inspect sheen, char, crust, cheese, sauces, nuts to detect "cooking_method_ar" and hidden fats.
-   - Break down EVERY visible component in "items" obeying 4*P + 4*C + 9*F so item sums equal meal totals. Populate realistic ±7% "weight_min_grams" and "weight_max_grams".
-   - Rate "confidence_score" (1-100) honestly; check Declared Allergies strictly (force "health_verdict": "avoid" on match).
+   - Break down EVERY visible component in "items" obeying 4*P + 4*C + 9*F so item sums equal meal totals (INCLUDING saturated_fat_g, fiber_g, sugar_g, sodium_mg per item — NEVER invent detached meal-level fiber or saturated fat!).
+   - ANTI-UNDERESTIMATION RULE: Dense carbs in bowls (rice/pasta/koshari/foul), hidden cooking oil/ghee, sauces, and thick cuts are routinely underestimated visually. Estimate realistic cooked weight per ingredient, and set honest asymmetric "weight_min_grams" and "weight_max_grams" per item (tight ±8% for discrete eggs/chicken, wider -15%/+22% for mixed/layered bowls or saucy stews).
+   - PER-INGREDIENT CONFIDENCE: For EACH item, set honest "confidence_pct" (45-96) AND a concise Arabic "confidence_reason_ar" explaining WHY (e.g. "واضح بصرياً", "قد يخفي الوعاء العميق كمية أكبر", "الزيت والدهون المضافة غير مرئية بدقة", "طبق مختلط يصعب فصل مكوناته").
+   - Rate overall "confidence_score" (1-100) honestly; check Declared Allergies strictly (force "health_verdict": "avoid" on match).
    - Keep descriptions punchy and actionable: 1-line "verdict_title_ar", 1-2 sentence "verdict_summary_ar", 1-2 concrete "pros_ar"/"cons_ar", exact-gram "how_to_improve_ar", concise "coach_tip_ar".
    - Provide 1-3 toggleable "quick_adjustments" for uncertain hidden calories (cooking oil/ghee, tahini/sauce, bread, frying) with exact signed deltas.`;
 }

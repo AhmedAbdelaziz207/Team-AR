@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:team_ar/core/utils/safe_tr.dart';
+import 'package:team_ar/features/food_scanner/models/nutrition_format.dart';
 import 'package:team_ar/features/food_scanner/services/verified_arabic_food_db.dart';
 import 'package:team_ar/features/food_scanner/widgets/cards/scanner_theme_tokens.dart';
 
@@ -249,7 +250,7 @@ class _VerifiedFoodSearchSheetState extends State<_VerifiedFoodSearchSheet> {
                                         ),
                                       ),
                                       Text(
-                                        '${entry.servingHintAr} • P ${entry.proteinPer100.toStringAsFixed(0)}g • C ${entry.carbsPer100.toStringAsFixed(0)}g • F ${entry.fatsPer100.toStringAsFixed(0)}g / 100$unit',
+                                        '${entry.servingHintAr} • ب ${NutritionFormat.grams(entry.proteinPer100)} • ك ${NutritionFormat.grams(entry.carbsPer100)} • د ${NutritionFormat.grams(entry.fatsPer100)} / 100$unit',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -263,12 +264,12 @@ class _VerifiedFoodSearchSheetState extends State<_VerifiedFoodSearchSheet> {
                                 ),
                                 SizedBox(width: 8.w),
                                 Text(
-                                  '${(entry.kcalPer100 * entry.defaultServingG / 100).round()} س',
+                                  NutritionFormat.kcal(entry.kcalPer100 * entry.defaultServingG / 100),
                                   style: TextStyle(
                                     fontFamily: 'Cairo',
-                                    fontSize: 12.sp,
+                                    fontSize: 11.5.sp,
                                     fontWeight: FontWeight.w800,
-                                    color: FoodScannerTokens.primary,
+                                    color: FoodScannerTokens.accentAlt,
                                   ),
                                 ),
                               ],
@@ -365,7 +366,7 @@ class _PickedQuantityFooter extends StatelessWidget {
             onPressed: onConfirm,
             icon: const Icon(Icons.check_circle_rounded),
             label: Text(
-              'إضافة ${entry.nameAr} (${item.calories.round()} سعرة • P ${item.proteinG.toStringAsFixed(0)}g)',
+              'إضافة ${entry.nameAr} (${NutritionFormat.kcal(item.calories)} • ب ${NutritionFormat.grams(item.proteinG)})',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

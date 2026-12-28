@@ -73,6 +73,7 @@ class FoodScannerEdgeClient {
     File imageFile, {
     required ScanMode scanMode,
     required PlateSizeHint plateSizeHint,
+    ContainerSizeHint containerSizeHint = ContainerSizeHint.mediumPlate,
     String? userNote,
     TraineeDietContext? traineeContext,
   }) async {
@@ -99,8 +100,10 @@ class FoodScannerEdgeClient {
               'mimeType': 'image/jpeg',
               'locale': isArabicLocale() ? 'ar' : 'en',
               'scanMode': scanMode.apiValue,
-              if (scanMode == ScanMode.plate)
+              if (scanMode == ScanMode.plate) ...{
                 'plateSizeHint': plateSizeHint.apiValue,
+                'containerSizeHint': containerSizeHint.apiValue,
+              },
               if (cleanNote.isNotEmpty) 'userNote': cleanNote,
               if (traineeContext != null) ...{
                 'traineeId': traineeContext.traineeId,

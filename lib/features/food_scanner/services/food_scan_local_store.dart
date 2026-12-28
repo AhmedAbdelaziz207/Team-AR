@@ -49,7 +49,8 @@ class FoodScanLocalStore {
             (k) =>
                 k.startsWith(historyPrefPrefix) ||
                 k.startsWith(coachCachePrefPrefix) ||
-                k.startsWith('hydration_logs_v1_'),
+                k.startsWith('hydration_logs_v1_') ||
+                k.startsWith('food_usual_portions_v1_'),
           )
           .toList();
       for (final k in keysToRemove) {

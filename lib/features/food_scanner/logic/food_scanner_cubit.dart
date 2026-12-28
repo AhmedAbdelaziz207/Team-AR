@@ -8,37 +8,49 @@ import 'package:team_ar/features/food_scanner/models/trainee_diet_context.dart';
 import 'package:team_ar/features/food_scanner/repos/food_scanner_repository.dart';
 import 'package:team_ar/features/food_scanner/services/diet_plan_matcher_service.dart';
 import 'package:team_ar/features/food_scanner/services/food_scan_context_reconciler.dart';
+import 'package:team_ar/features/food_scanner/services/food_scanner_persistence_helper.dart';
 import 'package:team_ar/features/food_scanner/services/hydration_sync_service.dart';
 import 'package:team_ar/features/food_scanner/services/trainee_diet_context_loader.dart';
+import 'package:team_ar/features/food_scanner/services/usual_portion_store.dart';
 import 'package:team_ar/features/food_scanner/services/verified_arabic_food_db.dart';
 
 class FoodScannerCubit extends Cubit<FoodScannerState> {
   final FoodScannerRepository _repo;
   final TraineeDietContextLoader _contextLoader;
   final HydrationSyncService _hydrationService;
+  final UsualPortionStore _usualPortionStore;
+  late final FoodScannerPersistenceHelper _persistence =
+      FoodScannerPersistenceHelper(
+    repo: _repo,
+    hydrationService: _hydrationService,
+    usualPortionStore: _usualPortionStore,
+  );
   final Map<String, FoodScanResult> _originalAiScans = {};
   FoodScanResult? _lastDeletedScan;
 
-  FoodScannerCubit(this._repo, this._contextLoader, this._hydrationService)
-      : super(const FoodScannerIdle());
+  FoodScannerCubit(
+    this._repo,
+    this._contextLoader,
+    this._hydrationService, {
+    UsualPortionStore? usualPortionStore,
+  })  : _usualPortionStore = usualPortionStore ?? UsualPortionStore(),
+        super(const FoodScannerIdle());
 
   Future<void> initialize() async {
-    // Resolve active user context FIRST so history is strictly scoped to THIS user.
     final dietContext = await _contextLoader.loadActiveContext();
     if (isClosed) return;
 
     final localRes = await Future.wait([
       _repo.getHistory(traineeId: dietContext.traineeId, syncFromCloud: false),
-      _hydrationService.getTodayEntries(
-        dietContext.traineeId,
-        syncFromCloud: false,
-      ),
+      _hydrationService.getTodayEntries(dietContext.traineeId, syncFromCloud: false),
+      _usualPortionStore.load(dietContext.traineeId),
     ]);
     if (isClosed) return;
     _emitSyncedShared(
       baseContext: dietContext,
       history: localRes[0] as List<FoodScanResult>,
       hydrationLogs: localRes[1] as List<HydrationLogEntry>,
+      usualPortions: localRes[2] as Map<String, UsualPortionEntry>,
     );
 
     if (dietContext.traineeId.isEmpty) return;
@@ -64,9 +76,34 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
     emit(state.copyWithShared(selectedMode: mode, isCaptureExpanded: true));
   }
 
+  void setContainerSizeHint(ContainerSizeHint hint) {
+    if (state is FoodScannerAnalyzing) return;
+    final current = state;
+    if (current is FoodScannerSuccess) {
+      final rescaled = FoodScanContextReconciler.rescaleForContainer(current.baseResult, hint);
+      final eval = FoodScanContextReconciler.evaluateIfAvailable(
+        rescaled.scaled(current.portionMultiplier),
+        current.dietContext,
+      );
+      emit(current.copyWith(
+        baseResult: rescaled,
+        containerSizeHint: hint,
+        plateSizeHint: hint.asPlateHint,
+        planEvaluation: eval,
+        hasUnsavedChanges: true,
+      ));
+      return;
+    }
+    emit(state.copyWithShared(containerSizeHint: hint, plateSizeHint: hint.asPlateHint));
+  }
+
   void setPlateSizeHint(PlateSizeHint hint) {
-    if (state is FoodScannerAnalyzing || state.plateSizeHint == hint) return;
-    emit(state.copyWithShared(plateSizeHint: hint));
+    final mapped = switch (hint) {
+      PlateSizeHint.small => ContainerSizeHint.smallBowl,
+      PlateSizeHint.medium => ContainerSizeHint.mediumPlate,
+      PlateSizeHint.large => ContainerSizeHint.largePlate,
+    };
+    setContainerSizeHint(mapped);
   }
 
   void setUserNote(String note) {
@@ -122,7 +159,7 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       mode: ScanMode.label,
       statusLabel: safeTr(
         'foodScanner.lookingUpBarcode',
-        fallback: 'جاري قراءة بطاقة المنتج الموثّقة بالباركود...',
+        fallback: 'جاري قراءة بطاقة المنتج بالباركود...',
       ),
     ));
 
@@ -132,8 +169,7 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       emit(state.toFailure(
         message: safeTr(
           'foodScanner.barcodeNotFound',
-          fallback:
-              'الباركود غير مسجّل بعد في القاعدة العالمية — صوّر جدول القيم الغذائية مباشرةً ليتم قراءته بدقة ~98%!',
+          fallback: 'الباركود غير مسجّل بعد — صوّر جدول القيم الغذائية مباشرةً.',
         ),
         dietContext: ctx,
         mode: ScanMode.label,
@@ -141,7 +177,12 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       return false;
     }
 
-    await _finalizeAndEmitScan(rawResult: found, dietContext: ctx, selectedMode: found.scanMode);
+    await _finalizeAndEmitScan(
+      rawResult: found,
+      dietContext: ctx,
+      selectedMode: found.scanMode,
+      autoPersist: true,
+    );
     return true;
   }
 
@@ -150,7 +191,13 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
     final ctx = state.dietContext ?? await _contextLoader.loadActiveContext();
     if (isClosed) return;
     final result = entry.toVerifiedScanResult(customGrams: grams);
-    await _finalizeAndEmitScan(rawResult: result, dietContext: ctx, selectedMode: result.scanMode);
+    await _finalizeAndEmitScan(
+      rawResult: result,
+      dietContext: ctx,
+      selectedMode: result.scanMode,
+      autoPersist: true,
+    );
+    await _recordUsualItems(ctx.traineeId, [(nameAr: entry.nameAr, grams: grams)]);
   }
 
   Future<void> repeatHistoryMeal(FoodScanResult template) async {
@@ -171,12 +218,14 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       dietContext: ctx,
       selectedMode: cloned.scanMode,
       imageFile: FoodScanContextReconciler.resolveExistingImage(cloned.imagePath),
+      autoPersist: true,
     );
   }
 
   Future<void> analyzeImage(File imageFile) async {
     if (state is FoodScannerAnalyzing) return;
     final mode = state.selectedMode;
+    final containerHint = state.containerSizeHint;
     final ctx = state.dietContext ?? await _contextLoader.loadActiveContext();
     if (isClosed) return;
     emit(state.toAnalyzing(dietContext: ctx, mode: mode, imageFile: imageFile));
@@ -185,21 +234,26 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       final response = await _repo.analyzeFoodPhotoWithQuota(
         imageFile,
         scanMode: mode,
-        plateSizeHint: state.plateSizeHint,
+        plateSizeHint: containerHint.asPlateHint,
+        containerSizeHint: containerHint,
         userNote: state.userNote,
         traineeContext: ctx,
         autoSave: false,
       );
       if (isClosed) return;
-      if (!response.result.sourceType.isZeroAi) {
-        _originalAiScans[response.result.id] = response.result;
+      final stamped = response.result.copyWith(containerSizeHint: containerHint);
+      if (!stamped.sourceType.isZeroAi) {
+        _originalAiScans[stamped.id] = stamped;
       }
+      // Open AI photo as an editable draft: user reviews/edits above the fold,
+      // then taps the sticky "إضافة لليوميات" button (photo → saved ≤ 3 taps!).
       await _finalizeAndEmitScan(
-        rawResult: response.result,
+        rawResult: stamped,
         dietContext: ctx,
         selectedMode: mode,
         imageFile: imageFile,
         updatedQuota: response.quota,
+        autoPersist: false,
       );
     } on FoodScannerException catch (e) {
       if (isClosed) return;
@@ -214,7 +268,10 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
     } catch (_) {
       if (isClosed) return;
       emit(state.toFailure(
-        message: safeTr('foodScanner.unexpectedAnalyzeError', fallback: 'حدث خطأ غير متوقع أثناء تحليل الصورة'),
+        message: safeTr(
+          'foodScanner.unexpectedAnalyzeError',
+          fallback: 'حدث خطأ غير متوقع أثناء تحليل الصورة',
+        ),
         dietContext: ctx,
         mode: mode,
         imageFile: imageFile,
@@ -222,16 +279,79 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
     }
   }
 
-  Future<void> setPortionMultiplier(double factor) async {
+  /// Idempotent explicit save triggered by the sticky bottom "إضافة لليوميات" button.
+  Future<({FoodScanResult saved, bool wasAlreadySaved})?> commitCurrentMeal() async {
     final s = state;
-    if (s is! FoodScannerSuccess) return;
-    await _persistCalibratedResult(current: s, calibratedBase: s.baseResult, portionMultiplier: factor);
+    if (s is! FoodScannerSuccess || s.isSaving) return null;
+
+    final wasAlreadySaved = s.isSaved;
+    emit(s.copyWith(isSaving: true));
+
+    final outcome = await _persistence.commitMeal(
+      displayResult: s.displayResult,
+      baseResult: s.baseResult,
+      originalAi: _originalAiScans[s.displayResult.id],
+      dietContext: s.dietContext,
+      currentHydrationLogs: s.todayHydrationLogs,
+      currentUsualPortions: s.usualPortions,
+      plateSizeHint: s.plateSizeHint,
+      wasAlreadySaved: wasAlreadySaved,
+    );
+    if (isClosed) return null;
+
+    emit(s.copyWith(
+      baseResult: outcome.saved,
+      portionMultiplier: 1.0,
+      isSaving: false,
+      isSaved: true,
+      hasUnsavedChanges: false,
+      history: outcome.history,
+      todayHydrationLogs: outcome.hydrationLogs,
+      todayTotals: outcome.totals,
+      dietContext: outcome.liveContext,
+      usualPortions: outcome.usualPortions,
+      planEvaluation: outcome.evaluation ?? s.planEvaluation,
+    ));
+
+    return (saved: outcome.saved, wasAlreadySaved: wasAlreadySaved);
   }
 
-  Future<void> toggleQuickAdjustment(String adjustmentId) async {
+  /// Reverts a newly committed meal back to draft without losing edits.
+  Future<void> undoCommitCurrentMeal(String scanId) async {
+    final traineeId = state.dietContext?.traineeId;
+    final updated = await _repo.deleteHistoryItem(scanId, traineeId: traineeId);
+    if (isClosed) return;
+    final waterMl = HydrationSyncService.sumEffectiveMl(state.todayHydrationLogs);
+    final liveCtx = FoodScanContextReconciler.recomputeLiveContext(
+      base: state.dietContext,
+      history: updated,
+      hydrationLogs: state.todayHydrationLogs,
+    );
+    final totals = _repo.computeTodayTotals(updated, todayWaterMl: waterMl);
+    final current = state;
+    if (current is FoodScannerSuccess && current.baseResult.id == scanId) {
+      emit(current.copyWith(
+        isSaved: false,
+        hasUnsavedChanges: true,
+        history: updated,
+        todayTotals: totals,
+        dietContext: liveCtx,
+      ));
+    } else {
+      emit(state.copyWithShared(history: updated, todayTotals: totals, dietContext: liveCtx));
+    }
+  }
+
+  void setPortionMultiplier(double factor) {
     final s = state;
     if (s is! FoodScannerSuccess) return;
-    await _persistCalibratedResult(
+    _updateDraftOrSaved(current: s, calibratedBase: s.baseResult, portionMultiplier: factor);
+  }
+
+  void toggleQuickAdjustment(String adjustmentId) {
+    final s = state;
+    if (s is! FoodScannerSuccess) return;
+    _updateDraftOrSaved(
       current: s,
       calibratedBase: FoodScanContextReconciler.toggleQuickAdjustmentOnBase(s.baseResult, adjustmentId),
       portionMultiplier: s.portionMultiplier,
@@ -241,22 +361,33 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
   Future<void> updateIngredientGrams(int index, double grams) async {
     final s = state;
     if (s is! FoodScannerSuccess) return;
-    final next = FoodScanContextReconciler.updateItemGramsOnVisible(s.displayResult, index, grams);
-    if (next != null) await _persistCalibratedResult(current: s, calibratedBase: next, portionMultiplier: 1.0);
+    final next = FoodScanContextReconciler.updateItemGramsOnVisible(
+      s.displayResult,
+      index,
+      grams,
+      markUserAdjusted: true,
+    );
+    if (next == null) return;
+    _updateDraftOrSaved(current: s, calibratedBase: next, portionMultiplier: 1.0);
+    await _recordUsualItems(
+      s.dietContext?.traineeId ?? '',
+      [(nameAr: next.items[index].nameAr, grams: grams)],
+    );
   }
 
   Future<void> addIngredientToCurrentScan(VerifiedFoodEntry entry, double grams) async {
     final s = state;
     if (s is! FoodScannerSuccess) return;
     final next = FoodScanContextReconciler.addVerifiedItemOnVisible(s.displayResult, entry, grams);
-    await _persistCalibratedResult(current: s, calibratedBase: next, portionMultiplier: 1.0);
+    _updateDraftOrSaved(current: s, calibratedBase: next, portionMultiplier: 1.0);
+    await _recordUsualItems(s.dietContext?.traineeId ?? '', [(nameAr: entry.nameAr, grams: grams)]);
   }
 
-  Future<void> removeIngredient(int index) async {
+  void removeIngredient(int index) {
     final s = state;
     if (s is! FoodScannerSuccess) return;
     final next = FoodScanContextReconciler.removeItemOnVisible(s.displayResult, index);
-    if (next != null) await _persistCalibratedResult(current: s, calibratedBase: next, portionMultiplier: 1.0);
+    if (next != null) _updateDraftOrSaved(current: s, calibratedBase: next, portionMultiplier: 1.0);
   }
 
   Future<void> adoptAsMealReplacement(PlanMealSlot slot) async {
@@ -271,20 +402,6 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       slot: slot,
       traineeId: traineeId,
     );
-    if (!adopted.sourceType.isZeroAi) {
-      final orig = _originalAiScans[adopted.id] ?? current.baseResult;
-      final isCoach = ctx?.isCoachOrAdmin ?? false;
-      _repo.submitLearningFeedback(
-        originalAi: orig,
-        calibrated: adopted,
-        traineeId: traineeId,
-        actorRole: ctx?.role,
-        eventType: isCoach
-            ? 'coach_verified'
-            : (adopted.isCalibratedByUser ? 'meal_calibrate' : 'accurate_confirm'),
-        plateSizeHint: current.plateSizeHint,
-      );
-    }
     if (isClosed) return;
 
     final refreshedCtx = await _contextLoader.loadActiveContext();
@@ -294,6 +411,8 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
     emit(current.copyWith(
       baseResult: adopted,
       portionMultiplier: 1.0,
+      isSaved: true,
+      hasUnsavedChanges: false,
       planEvaluation: DietPlanMatcherService.evaluate(scan: adopted, context: refreshedCtx),
       isAdoptingSwap: false,
       history: updatedHistory,
@@ -308,6 +427,7 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       planEvaluation: FoodScanContextReconciler.evaluateIfAvailable(item, state.dietContext),
       mode: item.scanMode,
       imageFile: FoodScanContextReconciler.resolveExistingImage(item.imagePath),
+      isSaved: true,
     ));
   }
 
@@ -343,105 +463,89 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
 
   void resetToIdle() => emit(state.toIdle());
 
+  Future<void> _recordUsualItems(String userId, List<({String nameAr, double grams})> items) async {
+    if (userId.trim().isEmpty || items.isEmpty) return;
+    final updated = await _usualPortionStore.recordPortions(userId: userId, items: items);
+    if (!isClosed && updated.isNotEmpty) {
+      emit(state.copyWithShared(usualPortions: updated));
+    }
+  }
+
   Future<void> _finalizeAndEmitScan({
     required FoodScanResult rawResult,
     required TraineeDietContext dietContext,
     required ScanMode selectedMode,
     File? imageFile,
     AiScanQuotaInfo? updatedQuota,
+    required bool autoPersist,
   }) async {
-    final pack = FoodScanContextReconciler.stampWithEvaluation(
-      scan: rawResult,
-      context: dietContext,
-    );
-    final updatedHistory = await _repo.saveToHistory(pack.stamped, traineeId: dietContext.traineeId);
-    if (isClosed) return;
-
+    final pack = FoodScanContextReconciler.stampWithEvaluation(scan: rawResult, context: dietContext);
+    List<FoodScanResult> history = state.history;
     List<HydrationLogEntry> hydrationLogs = state.todayHydrationLogs;
-    if (pack.stamped.effectiveHydrationMl > 0) {
-      final hydRes = await _hydrationService.logWater(
-        traineeId: dietContext.traineeId,
-        rawVolumeMl: pack.stamped.waterMl,
-        drinkType: pack.stamped.drinkType ?? DrinkType.pureWater,
-        hydrationFactor: pack.stamped.hydrationFactor,
-        labelAr: pack.stamped.mealNameAr,
-        sourceType: pack.stamped.sourceType.apiValue,
-        calories: pack.stamped.totalCalories,
-        sugarG: pack.stamped.sugarG,
-      );
-      hydrationLogs = hydRes.entries;
+
+    if (autoPersist) {
+      history = await _repo.saveToHistory(pack.stamped, traineeId: dietContext.traineeId);
       if (isClosed) return;
+      if (pack.stamped.effectiveHydrationMl > 0) {
+        final hydRes = await _hydrationService.logWater(
+          traineeId: dietContext.traineeId,
+          rawVolumeMl: pack.stamped.waterMl,
+          drinkType: pack.stamped.drinkType ?? DrinkType.pureWater,
+          hydrationFactor: pack.stamped.hydrationFactor,
+          labelAr: pack.stamped.mealNameAr,
+          sourceType: pack.stamped.sourceType.apiValue,
+          calories: pack.stamped.totalCalories,
+          sugarG: pack.stamped.sugarG,
+        );
+        hydrationLogs = hydRes.entries;
+        if (isClosed) return;
+      }
     }
 
     final liveCtx = FoodScanContextReconciler.recomputeLiveContext(
       base: dietContext,
-      history: updatedHistory,
+      history: history,
       hydrationLogs: hydrationLogs,
     );
     final totalWaterMl = HydrationSyncService.sumEffectiveMl(hydrationLogs);
-
     emit(state.toSuccess(
       baseResult: pack.stamped,
       planEvaluation: pack.evaluation,
       mode: selectedMode,
       imageFile: imageFile,
-      history: updatedHistory,
+      history: history,
       hydrationLogs: hydrationLogs,
-      todayTotals: _repo.computeTodayTotals(updatedHistory, todayWaterMl: totalWaterMl),
+      todayTotals: _repo.computeTodayTotals(history, todayWaterMl: totalWaterMl),
       dietContext: liveCtx,
       quota: updatedQuota,
+      isSaved: autoPersist,
     ));
   }
 
-  Future<void> _persistCalibratedResult({
+  void _updateDraftOrSaved({
     required FoodScannerSuccess current,
     required FoodScanResult calibratedBase,
     required double portionMultiplier,
-  }) async {
+  }) {
     final nextDisplay = calibratedBase.scaled(portionMultiplier);
     final eval = FoodScanContextReconciler.evaluateIfAvailable(nextDisplay, current.dietContext);
     final stampedBase = calibratedBase.copyWith(
       planMatchStatus: eval?.status ?? calibratedBase.planMatchStatus,
       matchedMealLabel: eval?.bestMealSlot?.labelAr ?? calibratedBase.matchedMealLabel,
     );
-    emit(current.copyWith(baseResult: stampedBase, portionMultiplier: portionMultiplier, planEvaluation: eval));
-
-    final toSave = stampedBase.scaled(portionMultiplier).copyWith(isSynced: false);
-    if (!toSave.sourceType.isZeroAi) {
-      final orig = _originalAiScans[toSave.id] ?? current.baseResult;
-      final isCoach = current.dietContext?.isCoachOrAdmin ?? false;
-      _repo.submitLearningFeedback(
-        originalAi: orig,
-        calibrated: toSave,
-        traineeId: current.dietContext?.traineeId ?? '',
-        actorRole: current.dietContext?.role,
-        eventType: isCoach ? 'coach_verified' : 'meal_calibrate',
-        plateSizeHint: current.plateSizeHint,
-      );
-    }
-    final updatedHistory = await _repo.saveToHistory(toSave, traineeId: current.dietContext?.traineeId);
-    if (isClosed) return;
-
-    final latest = state;
-    if (latest is FoodScannerSuccess && latest.baseResult.id == stampedBase.id) {
-      final liveCtx = FoodScanContextReconciler.recomputeLiveContext(
-        base: latest.dietContext,
-        history: updatedHistory,
-        hydrationLogs: latest.todayHydrationLogs,
-      );
-      final waterMl = HydrationSyncService.sumEffectiveMl(latest.todayHydrationLogs);
-      emit(latest.copyWith(
-        history: updatedHistory,
-        dietContext: liveCtx,
-        todayTotals: _repo.computeTodayTotals(updatedHistory, todayWaterMl: waterMl),
-      ));
-    }
+    emit(current.copyWith(
+      baseResult: stampedBase,
+      portionMultiplier: portionMultiplier,
+      planEvaluation: eval,
+      hasUnsavedChanges: true,
+    ));
   }
 
   void _emitSyncedShared({
     required TraineeDietContext? baseContext,
     required List<FoodScanResult> history,
     required List<HydrationLogEntry> hydrationLogs,
+    Map<String, UsualPortionEntry>? usualPortions,
     AiScanQuotaInfo? quota,
   }) {
     final liveCtx = FoodScanContextReconciler.recomputeLiveContext(
@@ -459,6 +563,7 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       history: history,
       todayHydrationLogs: hydrationLogs,
       todayTotals: _repo.computeTodayTotals(history, todayWaterMl: waterMl),
+      usualPortions: usualPortions,
       quota: quota,
       updatedEval: eval,
     ));

@@ -2,12 +2,14 @@ import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 
 /// Encapsulates JSON and Supabase row serialization for [FoodScanResult].
+/// Enforces single-source-of-truth reconciliation on parse so legacy V1/V2 rows
+/// without per-ingredient micros always satisfy `sum(items) + appliedAdj == totals`.
 class FoodScanJsonMapper {
   FoodScanJsonMapper._();
 
   static FoodScanResult fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List? ?? const [];
-    final parsedItems = rawItems
+    final parsedItemsRaw = rawItems
         .whereType<Map>()
         .map((i) => ScannedFoodItem.fromJson(Map<String, dynamic>.from(i)))
         .toList();
@@ -44,13 +46,32 @@ class FoodScanJsonMapper {
         ? rawHydration
         : (drinkType?.defaultHydrationFactor ?? 1.0);
 
-    return FoodScanResult(
+    final mealSatFat = toDoubleOrZero(json['saturated_fat_g']);
+    final mealFiber = toDoubleOrZero(json['fiber_g']);
+    final mealSugar = toDoubleOrZero(json['sugar_g']);
+    final mealSodium = toDoubleOrZero(json['sodium_mg']);
+
+    final rawConfidence =
+        ((json['confidence_score'] as num?)?.toInt() ?? 85).clamp(1, 100);
+    final normalizedItems = _reconcileLegacyItems(
+      items: parsedItemsRaw,
+      mealSatFat: mealSatFat,
+      mealFiber: mealFiber,
+      mealSugar: mealSugar,
+      mealSodium: mealSodium,
+      fallbackConfidence: rawConfidence,
+      sourceType: resolvedSource,
+    );
+
+    final base = FoodScanResult(
       id: json['id']?.toString().isNotEmpty == true
           ? json['id'].toString()
           : 'scan_${parsedDate.microsecondsSinceEpoch}',
       isFood: json['is_food'] is bool ? json['is_food'] as bool : true,
       scanMode: mode,
       sourceType: resolvedSource,
+      containerSizeHint:
+          ContainerSizeHint.fromString(json['container_size_hint']?.toString()),
       mealNameAr: json['meal_name_ar']?.toString() ??
           safeTr('foodScanner.defaultMealName', fallback: 'وجبة غذائية'),
       mealNameEn: json['meal_name_en']?.toString() ?? 'Meal',
@@ -68,16 +89,21 @@ class FoodScanJsonMapper {
       containerLabelAr: json['container_label_ar']?.toString() ?? '',
       fillLevelPct: ((json['fill_level_pct'] as num?)?.toInt() ?? 0).clamp(0, 100),
       totalCalories: toDoubleOrZero(json['total_calories']),
+      caloriesMin: json['calories_min'] != null
+          ? toDoubleOrZero(json['calories_min'])
+          : null,
+      caloriesMax: json['calories_max'] != null
+          ? toDoubleOrZero(json['calories_max'])
+          : null,
       proteinG: toDoubleOrZero(json['protein_g']),
       carbsG: toDoubleOrZero(json['carbs_g']),
       fatsG: toDoubleOrZero(json['fats_g']),
-      saturatedFatG: toDoubleOrZero(json['saturated_fat_g']),
-      fiberG: toDoubleOrZero(json['fiber_g']),
-      sugarG: toDoubleOrZero(json['sugar_g']),
-      sodiumMg: toDoubleOrZero(json['sodium_mg']),
+      saturatedFatG: mealSatFat,
+      fiberG: mealFiber,
+      sugarG: mealSugar,
+      sodiumMg: mealSodium,
       healthScore: score,
-      confidenceScore:
-          ((json['confidence_score'] as num?)?.toInt() ?? 85).clamp(1, 100),
+      confidenceScore: rawConfidence,
       glycemicLoad: GlycemicLoadLevel.fromString(
         json['glycemic_load']?.toString(),
       ),
@@ -98,7 +124,7 @@ class FoodScanJsonMapper {
       swapSuggestionAr: json['swap_suggestion_ar']?.toString() ?? '',
       coachTipAr: json['coach_tip_ar']?.toString() ?? '',
       quickAdjustments: parsedAdjustments,
-      items: parsedItems,
+      items: normalizedItems,
       planMatchStatus: PlanMatchStatus.fromString(
         json['plan_match_status']?.toString(),
       ),
@@ -118,6 +144,91 @@ class FoodScanJsonMapper {
       scannedAt: parsedDate,
       imagePath: json['image_path']?.toString(),
     );
+
+    // Derive totals strictly from components whenever items exist.
+    return normalizedItems.isNotEmpty ? base.withRecomputedTotals() : base;
+  }
+
+  /// Distributes legacy meal-level micros proportionally ONCE at parse time
+  /// if incoming items have zero micros, ensuring `sum(items) == meal totals`.
+  static List<ScannedFoodItem> _reconcileLegacyItems({
+    required List<ScannedFoodItem> items,
+    required double mealSatFat,
+    required double mealFiber,
+    required double mealSugar,
+    required double mealSodium,
+    required int fallbackConfidence,
+    required ScanSourceType sourceType,
+  }) {
+    if (items.isEmpty) return const [];
+
+    final hasSat = items.any((i) => i.saturatedFatG > 0);
+    final hasFib = items.any((i) => i.fiberG > 0);
+    final hasSug = items.any((i) => i.sugarG > 0);
+    final hasSod = items.any((i) => i.sodiumMg > 0);
+
+    final satDist = (!hasSat && mealSatFat > 0)
+        ? _allocate(mealSatFat, items.map((e) => e.fatsG).toList())
+        : null;
+    final fibDist = (!hasFib && mealFiber > 0)
+        ? _allocate(mealFiber, items.map((e) => e.carbsG).toList())
+        : null;
+    final sugDist = (!hasSug && mealSugar > 0)
+        ? _allocate(mealSugar, items.map((e) => e.carbsG).toList())
+        : null;
+    final sodDist = (!hasSod && mealSodium > 0)
+        ? _allocate(mealSodium, items.map((e) => e.estimatedGrams).toList())
+        : null;
+
+    final isExactSource = sourceType == ScanSourceType.barcode ||
+        sourceType == ScanSourceType.verifiedDb ||
+        sourceType == ScanSourceType.waterQuick;
+
+    return List<ScannedFoodItem>.generate(items.length, (idx) {
+      final item = items[idx];
+      final conf = isExactSource
+          ? (sourceType == ScanSourceType.barcode ||
+                  sourceType == ScanSourceType.waterQuick
+              ? 100
+              : 98)
+          : (item.confidencePct > 0 ? item.confidencePct : fallbackConfidence);
+      final reason = item.confidenceReasonAr.isNotEmpty
+          ? item.confidenceReasonAr
+          : isExactSource
+              ? (sourceType == ScanSourceType.barcode
+                  ? 'باركود موثّق من بطاقة المصنّع'
+                  : sourceType == ScanSourceType.waterQuick
+                      ? 'حجم محدّد يدوياً'
+                      : 'قيمة مرجعية من قاعدة الأطعمة الموثّقة')
+              : '';
+      return item.copyWith(
+        saturatedFatG: satDist != null ? satDist[idx] : item.saturatedFatG,
+        fiberG: fibDist != null ? fibDist[idx] : item.fiberG,
+        sugarG: sugDist != null ? sugDist[idx] : item.sugarG,
+        sodiumMg: sodDist != null ? sodDist[idx] : item.sodiumMg,
+        confidencePct: conf,
+        confidenceReasonAr: reason,
+      );
+    });
+  }
+
+  static List<double> _allocate(double total, List<double> weights) {
+    final sumW = weights.fold<double>(0, (s, w) => s + (w > 0 ? w : 0));
+    final out = <double>[];
+    double used = 0;
+    int maxIdx = 0;
+    for (int i = 0; i < weights.length; i++) {
+      final w = sumW > 0 ? (weights[i] > 0 ? weights[i] : 0) / sumW : 1 / weights.length;
+      if (weights[i] > weights[maxIdx]) maxIdx = i;
+      final share = round1(total * w);
+      out.add(share);
+      used += share;
+    }
+    final residual = round1(total - used);
+    if (residual != 0 && out.isNotEmpty) {
+      out[maxIdx] = nonNeg1(out[maxIdx] + residual);
+    }
+    return out;
   }
 
   static FoodScanResult fromSupabaseRow(Map<String, dynamic> row) {
@@ -173,14 +284,13 @@ class FoodScanJsonMapper {
         'is_food': s.isFood,
         'scan_mode': s.scanMode.apiValue,
         'source_type': s.sourceType.apiValue,
+        'container_size_hint': s.containerSizeHint.apiValue,
         'meal_name_ar': s.mealNameAr,
         'meal_name_en': s.mealNameEn,
         'cooking_method_ar': s.cookingMethodAr,
         'estimated_weight_grams': s.estimatedWeightGrams,
-        if (s.weightMinGrams != null && s.weightMinGrams! > 0)
-          'weight_min_grams': s.weightMinGrams,
-        if (s.weightMaxGrams != null && s.weightMaxGrams! > 0)
-          'weight_max_grams': s.weightMaxGrams,
+        'weight_min_grams': s.effectiveWeightMinGrams,
+        'weight_max_grams': s.effectiveWeightMaxGrams,
         'water_ml': s.waterMl,
         'hydration_factor': s.hydrationFactor,
         if (s.drinkType != null) 'drink_type': s.drinkType!.apiValue,
@@ -188,6 +298,8 @@ class FoodScanJsonMapper {
           'container_label_ar': s.containerLabelAr,
         'fill_level_pct': s.fillLevelPct,
         'total_calories': s.totalCalories,
+        'calories_min': s.effectiveCaloriesMin,
+        'calories_max': s.effectiveCaloriesMax,
         'protein_g': s.proteinG,
         'carbs_g': s.carbsG,
         'fats_g': s.fatsG,

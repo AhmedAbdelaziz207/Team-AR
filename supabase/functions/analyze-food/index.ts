@@ -75,6 +75,7 @@ serve(async (req) => {
     const locale: "ar" | "en" = String(body?.locale ?? "ar").trim().toLowerCase().startsWith("en") ? "en" : "ar";
     const userNote = String(body?.userNote ?? "").trim().slice(0, 400);
     const plateSizeHint = String(body?.plateSizeHint ?? "").trim().toLowerCase();
+    const containerSizeHint = String(body?.containerSizeHint ?? "").trim().toLowerCase();
     const traineeContext = body?.traineeContext ?? null;
 
     if (!imageBase64) return jsonResponse({ error: "Missing imageBase64 payload." }, 400);
@@ -83,7 +84,7 @@ serve(async (req) => {
     const clientHash = String(body?.imageHash ?? "").trim();
     const imageHash = clientHash.length >= 16 ? clientHash.slice(0, 64) : await computeSha256Hex(imageBase64);
     const cacheable = userNote.length === 0;
-    const cacheKey = `${imageHash}_${scanMode}_${plateSizeHint || "std"}_${locale}`;
+    const cacheKey = `${imageHash}_${scanMode}_${containerSizeHint || plateSizeHint || "std"}_${locale}`;
 
     if (cacheable) {
       const cached = await readScanCache(cacheKey);
@@ -118,7 +119,7 @@ serve(async (req) => {
       );
     }
 
-    const prompt = buildPrompt(scanMode, userNote, traineeContext, plateSizeHint, locale, learned.priors);
+    const prompt = buildPrompt(scanMode, userNote, traineeContext, plateSizeHint, locale, learned.priors, containerSizeHint);
     const outcome = await dispatchVision(
       {
         prompt,

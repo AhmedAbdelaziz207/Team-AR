@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:team_ar/core/theme/app_colors.dart';
 import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 import 'package:team_ar/features/food_scanner/models/trainee_diet_context.dart';
+import 'package:team_ar/features/food_scanner/widgets/cards/scanner_theme_tokens.dart';
 import 'package:team_ar/features/food_scanner/widgets/cards/verdict_and_plan_cards.dart';
 
 /// Displays deterministic plan alignment, smart meal swap suggestion,
@@ -286,9 +286,7 @@ class PlanMatchSection extends StatelessWidget {
                 ),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: evaluation.status == PlanMatchStatus.inPlan
-                    ? const Color(0xFF059669)
-                    : AppColors.newPrimaryColor,
+                backgroundColor: FoodScannerTokens.primary,
                 foregroundColor: Colors.white,
                 padding: EdgeInsets.symmetric(vertical: 11.h),
                 shape: RoundedRectangleBorder(
@@ -310,35 +308,35 @@ class PlanMatchSection extends StatelessWidget {
         PlanMatchStatus.inPlan => _PlanStatusPalette(
             tagText: safeTr(
               'foodScanner.badgeInPlanLong',
-              fallback: 'ضمن خطتك الغذائية ✅',
+              fallback: 'ضمن خطتك الغذائية',
               context: context,
             ),
-            badgeBg: const Color(0xFFECFDF5),
-            border: const Color(0xFF6EE7B7),
-            accent: const Color(0xFF059669),
-            icon: Icons.verified_rounded,
+            badgeBg: const Color(0xFFEDF7F4),
+            border: const Color(0xFFB7E0D5),
+            accent: const Color(0xFF0D7A5F),
+            icon: Icons.verified_outlined,
           ),
         PlanMatchStatus.smartSwap => _PlanStatusPalette(
             tagText: safeTr(
               'foodScanner.badgeSmartSwapLong',
-              fallback: 'بديل ذكي متوافق 🔁',
+              fallback: 'بديل ذكي متوافق',
               context: context,
             ),
-            badgeBg: const Color(0xFFEFF6FF),
-            border: const Color(0xFF93C5FD),
-            accent: const Color(0xFF2563EB),
+            badgeBg: const Color(0xFFEDF7F4),
+            border: const Color(0xFFB7E0D5),
+            accent: const Color(0xFF0D7A5F),
             icon: Icons.swap_horiz_rounded,
           ),
         PlanMatchStatus.outOfPlan => _PlanStatusPalette(
             tagText: safeTr(
               'foodScanner.badgeOutOfPlanLong',
-              fallback: 'خارج خطتك ⚠️',
+              fallback: 'خارج خطتك',
               context: context,
             ),
-            badgeBg: const Color(0xFFFEF2F2),
-            border: const Color(0xFFFCA5A5),
-            accent: const Color(0xFFDC2626),
-            icon: Icons.warning_rounded,
+            badgeBg: const Color(0xFFFEF6EC),
+            border: const Color(0xFFF6D4A6),
+            accent: const Color(0xFFB45309),
+            icon: Icons.warning_amber_rounded,
           ),
         PlanMatchStatus.noPlan => _PlanStatusPalette(
             tagText: safeTr(
@@ -346,9 +344,9 @@ class PlanMatchSection extends StatelessWidget {
               fallback: 'تقييم مستقل عن الخطة',
               context: context,
             ),
-            badgeBg: const Color(0xFFF1F5F9),
-            border: const Color(0xFFCBD5E1),
-            accent: const Color(0xFF475569),
+            badgeBg: const Color(0xFFF1F3F5),
+            border: const Color(0xFFE5E7EB),
+            accent: const Color(0xFF4B5563),
             icon: Icons.info_outline_rounded,
           ),
       };

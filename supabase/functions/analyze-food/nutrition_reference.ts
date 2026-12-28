@@ -10,10 +10,18 @@ export interface RawItem {
   name_ar?: unknown;
   name_en?: unknown;
   estimated_grams?: unknown;
+  weight_min_grams?: unknown;
+  weight_max_grams?: unknown;
   calories?: unknown;
   protein_g?: unknown;
   carbs_g?: unknown;
   fats_g?: unknown;
+  saturated_fat_g?: unknown;
+  fiber_g?: unknown;
+  sugar_g?: unknown;
+  sodium_mg?: unknown;
+  confidence_pct?: unknown;
+  confidence_reason_ar?: unknown;
 }
 
 export interface RawAdjustment {
@@ -246,7 +254,59 @@ export function reconcileNutritionMath(
       calories = Math.round(atwater);
     }
 
-    return { name_ar: nameAr, name_en: nameEn, estimated_grams: grams, calories, protein_g: protein, carbs_g: carbs, fats_g: fats };
+    let itemSatFat = nonNeg1(item.saturated_fat_g);
+    if (fats > 0 && itemSatFat > fats) itemSatFat = fats;
+    const itemFiber = nonNeg1(item.fiber_g);
+    let itemSugar = nonNeg1(item.sugar_g);
+    if (carbs > 0 && itemSugar > carbs) itemSugar = carbs;
+    const itemSodium = nonNeg1(item.sodium_mg);
+
+    const itemConf = clampInt(
+      item.confidence_pct,
+      35,
+      100,
+      scanMode === "label" ? 95 : scanMode === "water" ? 92 : (verifiedRefMatches > 0 ? 88 : 76),
+    );
+    const defaultReason = scanMode === "label"
+      ? "مقروء من بطاقة القيم الغذائية"
+      : scanMode === "water"
+      ? "مقدّر من حجم العبوة ومستوى الامتلاء"
+      : itemConf >= 85
+      ? "واضح بصرياً ومطابق للقيم المرجعية"
+      : itemConf >= 65
+      ? "تقدير بصري — راجع الكمية أو الوعاء"
+      : "مكوّن مختلط أو عمق الطبق غير واضح";
+    const itemReason = String(item.confidence_reason_ar ?? "").trim() || defaultReason;
+
+    let itemWMin = nonNeg1(item.weight_min_grams);
+    let itemWMax = nonNeg1(item.weight_max_grams);
+    if (scanMode === "label" || scanMode === "water") {
+      itemWMin = grams;
+      itemWMax = grams;
+    } else if (grams > 0) {
+      const down = itemConf >= 85 ? 0.90 : itemConf >= 65 ? 0.85 : 0.78;
+      const up = itemConf >= 85 ? 1.12 : itemConf >= 65 ? 1.20 : 1.28;
+      if (itemWMin <= 0 || itemWMin >= grams) itemWMin = nonNeg1(grams * down);
+      if (itemWMax <= grams) itemWMax = nonNeg1(grams * up);
+    }
+
+    return {
+      name_ar: nameAr,
+      name_en: nameEn,
+      estimated_grams: grams,
+      weight_min_grams: itemWMin,
+      weight_max_grams: itemWMax,
+      calories,
+      protein_g: protein,
+      carbs_g: carbs,
+      fats_g: fats,
+      saturated_fat_g: itemSatFat,
+      fiber_g: itemFiber,
+      sugar_g: itemSugar,
+      sodium_mg: itemSodium,
+      confidence_pct: itemConf,
+      confidence_reason_ar: itemReason,
+    };
   });
 
   let weightGrams = nonNeg1(parsed.estimated_weight_grams);
@@ -254,14 +314,34 @@ export function reconcileNutritionMath(
   let carbsG = nonNeg1(parsed.carbs_g);
   let fatsG = nonNeg1(parsed.fats_g);
   let totalCalories = nonNeg1(parsed.total_calories);
+  let fiberG = nonNeg1(parsed.fiber_g);
+  let sugarG = nonNeg1(parsed.sugar_g);
+  let saturatedFatG = nonNeg1(parsed.saturated_fat_g);
+  let sodiumMg = nonNeg1(parsed.sodium_mg);
+  let caloriesMin = totalCalories;
+  let caloriesMax = totalCalories;
+  let itemSumWMin = 0;
+  let itemSumWMax = 0;
 
   if (scanMode === "plate" && items.length > 0) {
     const sumWeight = round1(items.reduce((s, i) => s + i.estimated_grams, 0));
     if (sumWeight > 0) weightGrams = sumWeight;
+    itemSumWMin = round1(items.reduce((s, i) => s + i.weight_min_grams, 0));
+    itemSumWMax = round1(items.reduce((s, i) => s + i.weight_max_grams, 0));
     proteinG = round1(items.reduce((s, i) => s + i.protein_g, 0));
     carbsG = round1(items.reduce((s, i) => s + i.carbs_g, 0));
     fatsG = round1(items.reduce((s, i) => s + i.fats_g, 0));
     totalCalories = Math.round(items.reduce((s, i) => s + i.calories, 0));
+    caloriesMin = Math.round(items.reduce((s, i) => s + (i.estimated_grams > 0 ? i.calories * (i.weight_min_grams / i.estimated_grams) : i.calories), 0));
+    caloriesMax = Math.round(items.reduce((s, i) => s + (i.estimated_grams > 0 ? i.calories * (i.weight_max_grams / i.estimated_grams) : i.calories), 0));
+    const sumFib = round1(items.reduce((s, i) => s + i.fiber_g, 0));
+    const sumSat = round1(items.reduce((s, i) => s + i.saturated_fat_g, 0));
+    const sumSug = round1(items.reduce((s, i) => s + i.sugar_g, 0));
+    const sumSod = Math.round(items.reduce((s, i) => s + i.sodium_mg, 0));
+    if (sumFib > 0 || fiberG === 0) fiberG = sumFib;
+    if (sumSat > 0 || saturatedFatG === 0) saturatedFatG = sumSat;
+    if (sumSug > 0 || sugarG === 0) sugarG = sumSug;
+    if (sumSod > 0 || sodiumMg === 0) sodiumMg = sumSod;
   }
 
   let waterMl = nonNeg1(parsed.water_ml);
@@ -293,12 +373,9 @@ export function reconcileNutritionMath(
     totalCalories = Math.round(totalAtwater);
   }
 
-  const fiberG = nonNeg1(parsed.fiber_g);
-  let sugarG = drinkType === "pure_water" ? 0 : nonNeg1(parsed.sugar_g);
+  if (drinkType === "pure_water") sugarG = 0;
   if (carbsG > 0 && sugarG > carbsG) sugarG = carbsG;
-  let saturatedFatG = nonNeg1(parsed.saturated_fat_g);
   if (fatsG > 0 && saturatedFatG > fatsG) saturatedFatG = fatsG;
-  const sodiumMg = nonNeg1(parsed.sodium_mg);
   const allergyWarnings = sanitizeStringList(parsed.allergy_warnings);
 
   let healthScore = clampInt(parsed.health_score, 1, 10, drinkType === "pure_water" ? 10 : 7);
@@ -331,17 +408,25 @@ export function reconcileNutritionMath(
     }))
     .filter((adj) => adj.label_ar.length > 0);
 
-  let weightMinGrams = nonNeg1(parsed.weight_min_grams);
-  let weightMaxGrams = nonNeg1(parsed.weight_max_grams);
+  let weightMinGrams = itemSumWMin > 0 ? itemSumWMin : nonNeg1(parsed.weight_min_grams);
+  let weightMaxGrams = itemSumWMax > 0 ? itemSumWMax : nonNeg1(parsed.weight_max_grams);
   if (scanMode === "label" || scanMode === "water") {
     weightMinGrams = weightGrams;
     weightMaxGrams = weightGrams;
+    caloriesMin = totalCalories;
+    caloriesMax = totalCalories;
   } else if (weightGrams > 0) {
     if (weightMinGrams <= 0 || weightMinGrams >= weightGrams) {
-      weightMinGrams = weightGrams < 25 ? Math.max(1, Math.round(weightGrams - 2)) : Math.max(5, Math.round((weightGrams * 0.93) / 5) * 5);
+      weightMinGrams = weightGrams < 25 ? Math.max(1, Math.round(weightGrams - 2)) : Math.max(5, Math.round((weightGrams * 0.90) / 5) * 5);
     }
     if (weightMaxGrams <= weightGrams) {
-      weightMaxGrams = weightGrams < 25 ? Math.round(weightGrams + 2) : Math.max(weightMinGrams + 5, Math.round((weightGrams * 1.07) / 5) * 5);
+      weightMaxGrams = weightGrams < 25 ? Math.round(weightGrams + 2) : Math.max(weightMinGrams + 5, Math.round((weightGrams * 1.15) / 5) * 5);
+    }
+    if (caloriesMin <= 0 || caloriesMin > totalCalories) {
+      caloriesMin = Math.round(totalCalories * (weightMinGrams / weightGrams));
+    }
+    if (caloriesMax < totalCalories) {
+      caloriesMax = Math.round(totalCalories * (weightMaxGrams / weightGrams));
     }
   }
 
@@ -361,6 +446,8 @@ export function reconcileNutritionMath(
     container_label_ar: String(parsed.container_label_ar ?? "").trim(),
     fill_level_pct: clampInt(parsed.fill_level_pct, 0, 100, scanMode === "water" ? 100 : 0),
     total_calories: totalCalories,
+    calories_min: caloriesMin,
+    calories_max: caloriesMax,
     protein_g: proteinG,
     carbs_g: carbsG,
     fats_g: fatsG,

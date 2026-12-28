@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 import 'package:team_ar/features/food_scanner/models/trainee_diet_context.dart';
+import 'package:team_ar/features/food_scanner/services/usual_portion_store.dart';
 
 sealed class FoodScannerState {
   final List<FoodScanResult> history;
@@ -9,6 +10,8 @@ sealed class FoodScannerState {
   final TraineeDietContext? dietContext;
   final ScanMode selectedMode;
   final PlateSizeHint plateSizeHint;
+  final ContainerSizeHint containerSizeHint;
+  final Map<String, UsualPortionEntry> usualPortions;
   final AiScanQuotaInfo quota;
   final String userNote;
   final bool isCaptureExpanded;
@@ -21,6 +24,8 @@ sealed class FoodScannerState {
     this.dietContext,
     this.selectedMode = ScanMode.plate,
     this.plateSizeHint = PlateSizeHint.medium,
+    this.containerSizeHint = ContainerSizeHint.mediumPlate,
+    this.usualPortions = const {},
     this.quota = const AiScanQuotaInfo(),
     this.userNote = '',
     this.isCaptureExpanded = true,
@@ -31,6 +36,7 @@ sealed class FoodScannerState {
     List<FoodScanResult>? history,
     DailyScannedNutritionSummary? todayTotals,
     TraineeDietContext? dietContext,
+    Map<String, UsualPortionEntry>? usualPortions,
   }) =>
       FoodScannerIdle(
         history: history ?? this.history,
@@ -39,6 +45,8 @@ sealed class FoodScannerState {
         dietContext: dietContext ?? this.dietContext,
         selectedMode: selectedMode,
         plateSizeHint: plateSizeHint,
+        containerSizeHint: containerSizeHint,
+        usualPortions: usualPortions ?? this.usualPortions,
         quota: quota,
         userNote: userNote,
         isCaptureExpanded: true,
@@ -60,6 +68,8 @@ sealed class FoodScannerState {
         dietContext: dietContext,
         selectedMode: mode,
         plateSizeHint: plateSizeHint,
+        containerSizeHint: containerSizeHint,
+        usualPortions: usualPortions,
         quota: quota,
         userNote: userNote,
       );
@@ -82,6 +92,8 @@ sealed class FoodScannerState {
         dietContext: dietContext,
         selectedMode: mode,
         plateSizeHint: plateSizeHint,
+        containerSizeHint: containerSizeHint,
+        usualPortions: usualPortions,
         quota: quota ?? this.quota,
         userNote: userNote,
       );
@@ -95,19 +107,25 @@ sealed class FoodScannerState {
     List<HydrationLogEntry>? hydrationLogs,
     DailyScannedNutritionSummary? todayTotals,
     TraineeDietContext? dietContext,
+    Map<String, UsualPortionEntry>? usualPortions,
     AiScanQuotaInfo? quota,
+    bool isSaved = false,
   }) =>
       FoodScannerSuccess(
         baseResult: baseResult,
         portionMultiplier: 1.0,
         imageFile: imageFile,
         planEvaluation: planEvaluation,
+        isSaved: isSaved,
+        hasUnsavedChanges: !isSaved,
         history: history ?? this.history,
         todayHydrationLogs: hydrationLogs ?? todayHydrationLogs,
         todayTotals: todayTotals ?? this.todayTotals,
         dietContext: dietContext ?? this.dietContext,
         selectedMode: mode,
         plateSizeHint: plateSizeHint,
+        containerSizeHint: baseResult.containerSizeHint,
+        usualPortions: usualPortions ?? this.usualPortions,
         quota: quota ?? this.quota,
         userNote: userNote,
         isCaptureExpanded: false,
@@ -120,6 +138,8 @@ sealed class FoodScannerState {
     TraineeDietContext? dietContext,
     ScanMode? selectedMode,
     PlateSizeHint? plateSizeHint,
+    ContainerSizeHint? containerSizeHint,
+    Map<String, UsualPortionEntry>? usualPortions,
     AiScanQuotaInfo? quota,
     String? userNote,
     bool? isCaptureExpanded,
@@ -132,6 +152,8 @@ sealed class FoodScannerState {
     final nextC = dietContext ?? this.dietContext;
     final nextM = selectedMode ?? this.selectedMode;
     final nextP = plateSizeHint ?? this.plateSizeHint;
+    final nextCS = containerSizeHint ?? this.containerSizeHint;
+    final nextUP = usualPortions ?? this.usualPortions;
     final nextQ = quota ?? this.quota;
     final nextN = userNote ?? this.userNote;
     final nextE = isCaptureExpanded ?? this.isCaptureExpanded;
@@ -145,6 +167,8 @@ sealed class FoodScannerState {
           dietContext: nextC,
           selectedMode: nextM,
           plateSizeHint: nextP,
+          containerSizeHint: nextCS,
+          usualPortions: nextUP,
           quota: nextQ,
           userNote: nextN,
           isCaptureExpanded: nextE,
@@ -160,6 +184,8 @@ sealed class FoodScannerState {
           dietContext: nextC,
           selectedMode: nextM,
           plateSizeHint: nextP,
+          containerSizeHint: nextCS,
+          usualPortions: nextUP,
           quota: nextQ,
           userNote: nextN,
           isCaptureExpanded: nextE,
@@ -172,6 +198,8 @@ sealed class FoodScannerState {
           dietContext: nextC,
           selectedMode: nextM,
           plateSizeHint: nextP,
+          containerSizeHint: nextCS,
+          usualPortions: nextUP,
           quota: nextQ,
           userNote: nextN,
           isCaptureExpanded: nextE,
@@ -193,6 +221,8 @@ sealed class FoodScannerState {
           dietContext: nextC,
           selectedMode: nextM,
           plateSizeHint: nextP,
+          containerSizeHint: nextCS,
+          usualPortions: nextUP,
           quota: nextQ,
           userNote: nextN,
           isCaptureExpanded: nextE,
@@ -210,6 +240,8 @@ final class FoodScannerIdle extends FoodScannerState {
     super.dietContext,
     super.selectedMode,
     super.plateSizeHint,
+    super.containerSizeHint,
+    super.usualPortions,
     super.quota,
     super.userNote,
     super.isCaptureExpanded = true,
@@ -230,6 +262,8 @@ final class FoodScannerAnalyzing extends FoodScannerState {
     super.dietContext,
     super.selectedMode,
     super.plateSizeHint,
+    super.containerSizeHint,
+    super.usualPortions,
     super.quota,
     super.userNote,
     super.isCaptureExpanded = false,
@@ -243,6 +277,9 @@ final class FoodScannerSuccess extends FoodScannerState {
   final File? imageFile;
   final PlanMatchEvaluation? planEvaluation;
   final bool isAdoptingSwap;
+  final bool isSaving;
+  final bool isSaved;
+  final bool hasUnsavedChanges;
 
   FoodScanResult get displayResult => baseResult.scaled(portionMultiplier);
 
@@ -252,12 +289,17 @@ final class FoodScannerSuccess extends FoodScannerState {
     this.imageFile,
     this.planEvaluation,
     this.isAdoptingSwap = false,
+    this.isSaving = false,
+    this.isSaved = false,
+    this.hasUnsavedChanges = true,
     super.history,
     super.todayHydrationLogs,
     super.todayTotals,
     super.dietContext,
     super.selectedMode,
     super.plateSizeHint,
+    super.containerSizeHint,
+    super.usualPortions,
     super.quota,
     super.userNote,
     super.isCaptureExpanded = false,
@@ -270,12 +312,17 @@ final class FoodScannerSuccess extends FoodScannerState {
     File? imageFile,
     PlanMatchEvaluation? planEvaluation,
     bool? isAdoptingSwap,
+    bool? isSaving,
+    bool? isSaved,
+    bool? hasUnsavedChanges,
     List<FoodScanResult>? history,
     List<HydrationLogEntry>? todayHydrationLogs,
     DailyScannedNutritionSummary? todayTotals,
     TraineeDietContext? dietContext,
     ScanMode? selectedMode,
     PlateSizeHint? plateSizeHint,
+    ContainerSizeHint? containerSizeHint,
+    Map<String, UsualPortionEntry>? usualPortions,
     AiScanQuotaInfo? quota,
     String? userNote,
     bool? isCaptureExpanded,
@@ -287,12 +334,17 @@ final class FoodScannerSuccess extends FoodScannerState {
         imageFile: imageFile ?? this.imageFile,
         planEvaluation: planEvaluation ?? this.planEvaluation,
         isAdoptingSwap: isAdoptingSwap ?? this.isAdoptingSwap,
+        isSaving: isSaving ?? this.isSaving,
+        isSaved: isSaved ?? this.isSaved,
+        hasUnsavedChanges: hasUnsavedChanges ?? this.hasUnsavedChanges,
         history: history ?? this.history,
         todayHydrationLogs: todayHydrationLogs ?? this.todayHydrationLogs,
         todayTotals: todayTotals ?? this.todayTotals,
         dietContext: dietContext ?? this.dietContext,
         selectedMode: selectedMode ?? this.selectedMode,
         plateSizeHint: plateSizeHint ?? this.plateSizeHint,
+        containerSizeHint: containerSizeHint ?? this.containerSizeHint,
+        usualPortions: usualPortions ?? this.usualPortions,
         quota: quota ?? this.quota,
         userNote: userNote ?? this.userNote,
         isCaptureExpanded: isCaptureExpanded ?? this.isCaptureExpanded,
@@ -315,6 +367,8 @@ final class FoodScannerFailure extends FoodScannerState {
     super.dietContext,
     super.selectedMode,
     super.plateSizeHint,
+    super.containerSizeHint,
+    super.usualPortions,
     super.quota,
     super.userNote,
     super.isCaptureExpanded = true,

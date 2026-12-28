@@ -10,9 +10,12 @@ import 'package:team_ar/features/food_scanner/widgets/cards/scanner_theme_tokens
 
 export 'package:team_ar/features/food_scanner/widgets/cards/macro_and_hydration_cards.dart';
 
-/// Hero Decision Card displaying instant verdict, trust/provenance badge,
-/// calories + % of daily goal, P/C/F with protein density, hydration gain,
-/// and after-meal remaining daily budget in < 2 seconds.
+/// Compact Arabic RTL Light-Theme Hero Summary Card.
+/// - Single unified card style (`ScannerCard`)
+/// - Strict 2-accent palette (Emerald Teal + Warm Amber)
+/// - Calorie RANGE shown prominently when weight is estimated
+/// - Transparent confidence tier + lowest-confidence item hint (never vague "88%")
+/// - Zero duplication (allergy banner & budget stay out of this card).
 class ScannedMealHeaderCard extends StatelessWidget {
   final FoodScanResult result;
   final PlanMatchEvaluation? evaluation;
@@ -30,31 +33,24 @@ class ScannedMealHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isAr = isArabicLocale(context);
-    final primaryTitle =
-        (!isAr && result.mealNameEn.isNotEmpty) ? result.mealNameEn : result.mealNameAr;
-    final hasTarget = (dietContext?.targetCalories ?? 0) > 0;
-    final calSharePct = hasTarget
-        ? ((result.totalCalories / dietContext!.targetCalories) * 100).round()
-        : 0;
-    final (String sourceLabel, IconData sourceIcon, Color sourceColor) =
-        _sourceBadge(result);
-    final (String verdictLabel, Color verdictColor) =
-        _instantVerdict(result, evaluation);
+    final primaryTitle = (!isAr && result.mealNameEn.isNotEmpty)
+        ? result.mealNameEn
+        : result.mealNameAr;
 
-    return Container(
-      padding: EdgeInsets.all(16.w),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [FoodScannerTokens.navyDark, FoodScannerTokens.navyMid],
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-        ),
-        borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(
-          color: verdictColor.withValues(alpha: 0.45),
-          width: 1.2,
-        ),
-      ),
+    final tier = result.overallConfidenceTier;
+    final confColor = switch (tier) {
+      IngredientConfidenceTier.high => FoodScannerTokens.primary,
+      IngredientConfidenceTier.medium => FoodScannerTokens.accentAlt,
+      IngredientConfidenceTier.low => FoodScannerTokens.accentAlt,
+    };
+    final confBg = switch (tier) {
+      IngredientConfidenceTier.high => FoodScannerTokens.primarySoft,
+      IngredientConfidenceTier.medium => FoodScannerTokens.accentAltSoft,
+      IngredientConfidenceTier.low => FoodScannerTokens.accentAltSoft,
+    };
+
+    return ScannerCard(
+      padding: EdgeInsets.all(14.w),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -63,13 +59,14 @@ class ScannedMealHeaderCard extends StatelessWidget {
             children: [
               if (imageFile != null) ...[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(12.r),
+                  borderRadius:
+                      BorderRadius.circular(FoodScannerTokens.controlRadius),
                   child: Image.file(
                     imageFile!,
-                    width: 56.w,
-                    height: 56.w,
+                    width: 48.w,
+                    height: 48.w,
                     fit: BoxFit.cover,
-                    cacheWidth: 180,
+                    cacheWidth: 160,
                   ),
                 ),
                 SizedBox(width: 12.w),
@@ -84,23 +81,48 @@ class ScannedMealHeaderCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'Cairo',
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                        fontSize: 15.5.sp,
+                        height: 1.3,
+                        fontWeight: FontWeight.w800,
+                        color: FoodScannerTokens.inkPrimary,
                       ),
                     ),
                     SizedBox(height: 4.h),
-                    Wrap(
-                      spacing: 6.w,
-                      runSpacing: 4.h,
-                      children: [
-                        _MiniPill(icon: sourceIcon, label: sourceLabel, color: sourceColor),
-                        _MiniPill(
-                          icon: Icons.verified_rounded,
-                          label: verdictLabel,
-                          color: verdictColor,
+                    Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                      decoration: BoxDecoration(
+                        color: confBg,
+                        borderRadius: BorderRadius.circular(
+                          FoodScannerTokens.chipRadius,
                         ),
-                      ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            tier == IngredientConfidenceTier.high
+                                ? Icons.verified_outlined
+                                : Icons.info_outline_rounded,
+                            size: 13.sp,
+                            color: confColor,
+                          ),
+                          SizedBox(width: 4.w),
+                          Flexible(
+                            child: Text(
+                              result.confidenceSummaryAr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 10.5.sp,
+                                fontWeight: FontWeight.w700,
+                                color: confColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -112,50 +134,54 @@ class ScannedMealHeaderCard extends StatelessWidget {
             HydrationHeroBox(result: result, dietContext: dietContext),
           ],
           if (!result.isPureWater) ...[
-            SizedBox(height: 14.h),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            SizedBox(height: 12.h),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8.w,
+              runSpacing: 6.h,
               children: [
-                const Icon(Icons.local_fire_department_rounded, color: Colors.amber, size: 26),
-                SizedBox(width: 6.w),
-                Text(
-                  result.totalCalories.toStringAsFixed(0),
-                  style: TextStyle(
-                    fontSize: 30.sp,
-                    height: 1.0,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.amber,
-                  ),
-                ),
-                SizedBox(width: 6.w),
-                Padding(
-                  padding: EdgeInsets.only(bottom: 4.h),
-                  child: Text(
-                    hasTarget
-                        ? '${safeTr('common.kcalShort', fallback: 'سعرة', context: context)} • $calSharePct% من يومك'
-                        : safeTr('common.kcalUnit', fallback: 'سعرة حرارية', context: context),
-                    style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 11.5.sp,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      result.hasCalorieRange
+                          ? result.calorieRangeLabelAr
+                          : NutritionFormat.kcal(result.totalCalories),
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 22.sp,
+                        height: 1.15,
+                        fontWeight: FontWeight.w900,
+                        color: FoodScannerTokens.accentAlt,
+                      ),
                     ),
-                  ),
+                    if (result.hasCalorieRange)
+                      Text(
+                        'المتوسط ${NutritionFormat.kcal(result.totalCalories)}',
+                        style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.w600,
+                          color: FoodScannerTokens.inkMuted,
+                        ),
+                      ),
+                  ],
                 ),
-                const Spacer(),
                 Container(
-                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10.r),
+                    color: FoodScannerTokens.surfaceSubtle,
+                    borderRadius:
+                        BorderRadius.circular(FoodScannerTokens.chipRadius),
                   ),
                   child: Text(
-                    result.approxWeightRangeAr,
+                    'الوزن: ${result.approxWeightRangeAr}',
                     style: TextStyle(
                       fontFamily: 'Cairo',
-                      fontSize: 10.5.sp,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      fontSize: 11.sp,
+                      fontWeight: FontWeight.w700,
+                      color: FoodScannerTokens.inkPrimary,
                     ),
                   ),
                 ),
@@ -166,102 +192,37 @@ class ScannedMealHeaderCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: HeroMacroBox(
-                    label: safeTr('foodScanner.protein', fallback: 'بروتين', context: context),
-                    value: '${result.proteinG.toStringAsFixed(1)}g',
-                    subLabel: result.proteinDensityPct >= 22
-                        ? 'كثافة ${result.proteinDensityPct.round()}% 💪'
-                        : '${result.proteinDensityPct.round()}% طاقة',
-                    accent: const Color(0xFF60A5FA),
+                    label: 'بروتين',
+                    value: NutritionFormat.grams(result.proteinG),
+                    subLabel: '${result.proteinDensityPct.round()}% طاقة',
+                    accent: FoodScannerTokens.primary,
                   ),
                 ),
                 SizedBox(width: 8.w),
                 Expanded(
                   child: HeroMacroBox(
-                    label: safeTr('foodScanner.carbs', fallback: 'كارب', context: context),
-                    value: '${result.carbsG.toStringAsFixed(1)}g',
-                    subLabel: result.sugarG >= 12
-                        ? 'سكر ${result.sugarG.toStringAsFixed(0)}g'
-                        : 'ألياف ${result.fiberG.toStringAsFixed(0)}g',
-                    accent: Colors.amber,
+                    label: 'كارب',
+                    value: NutritionFormat.grams(result.carbsG),
+                    subLabel: result.fiberG > 0
+                        ? 'ألياف ${NutritionFormat.grams(result.fiberG)}'
+                        : '',
+                    accent: FoodScannerTokens.accentAlt,
                   ),
                 ),
                 SizedBox(width: 8.w),
                 Expanded(
                   child: HeroMacroBox(
-                    label: safeTr('foodScanner.fats', fallback: 'دهون', context: context),
-                    value: '${result.fatsG.toStringAsFixed(1)}g',
-                    subLabel: 'مشبعة ${result.saturatedFatG.toStringAsFixed(0)}g',
-                    accent: const Color(0xFFF87171),
+                    label: 'دهون',
+                    value: NutritionFormat.grams(result.fatsG),
+                    subLabel: result.saturatedFatG > 0
+                        ? 'مشبعة ${NutritionFormat.grams(result.saturatedFatG)}'
+                        : '',
+                    accent: FoodScannerTokens.inkSecondary,
                   ),
                 ),
               ],
             ),
-            if (evaluation != null && hasTarget) ...[
-              SizedBox(height: 10.h),
-              AfterMealRemainingStrip(evaluation: evaluation!),
-            ],
           ],
-        ],
-      ),
-    );
-  }
-
-  static (String, IconData, Color) _sourceBadge(FoodScanResult r) =>
-      switch (r.sourceType) {
-        ScanSourceType.barcode => ('باركود موثّق 100%', Icons.qr_code_2_rounded, const Color(0xFF34D399)),
-        ScanSourceType.verifiedDb => ('قاعدة موثّقة 98%', Icons.verified_outlined, const Color(0xFF34D399)),
-        ScanSourceType.waterQuick => ('تسجيل فوري 100%', Icons.water_drop_rounded, const Color(0xFF38BDF8)),
-        ScanSourceType.repeatMeal => ('وجبة متكررة ⚡', Icons.replay_rounded, const Color(0xFF60A5FA)),
-        ScanSourceType.cacheHit => ('تحليل فوري ${r.confidenceScore}%', Icons.bolt_rounded, Colors.amber),
-        ScanSourceType.aiLabel => ('قراءة ملصق ${r.confidenceScore}%', Icons.document_scanner_rounded, const Color(0xFF38BDF8)),
-        ScanSourceType.aiWater => ('تحليل مشروب ${r.confidenceScore}%', Icons.local_drink_rounded, const Color(0xFF38BDF8)),
-        ScanSourceType.aiPlate => ('تحليل ذكي ${r.confidenceScore}%', Icons.auto_awesome_rounded, Colors.amber),
-      };
-
-  static (String, Color) _instantVerdict(FoodScanResult r, PlanMatchEvaluation? eval) {
-    if (r.allergyWarnings.isNotEmpty || (eval?.detectedAllergens.isNotEmpty ?? false)) {
-      return ('تحذير حساسية!', const Color(0xFFF87171));
-    }
-    if (eval?.status == PlanMatchStatus.inPlan) return ('ضمن خطتك', const Color(0xFF34D399));
-    if (eval?.status == PlanMatchStatus.smartSwap) return ('بديل ذكي', const Color(0xFF60A5FA));
-    return switch (r.healthVerdict) {
-      HealthVerdict.ideal => ('ممتازة ${r.healthScore}/10', const Color(0xFF34D399)),
-      HealthVerdict.moderate => ('متوازنة ${r.healthScore}/10', Colors.amber),
-      HealthVerdict.caution => ('راقب الحصة ${r.healthScore}/10', const Color(0xFFFB923C)),
-      HealthVerdict.avoid => ('تجنبها ${r.healthScore}/10', const Color(0xFFF87171)),
-    };
-  }
-}
-
-class _MiniPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  const _MiniPill({required this.icon, required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(8.r),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12.sp, color: color),
-          SizedBox(width: 4.w),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'Cairo',
-              fontSize: 10.sp,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
         ],
       ),
     );
