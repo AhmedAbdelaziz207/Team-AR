@@ -1,4 +1,5 @@
 import 'package:team_ar/core/config/ai_feature_flags_config.dart';
+import 'package:team_ar/features/ai_assistant/domain/entities/ai_copilot_models.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_models.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_plan_models.dart';
 
@@ -71,10 +72,29 @@ abstract interface class AiAssistantRepository {
     required List<String> equipment,
   });
 
+  Future<AiResult<AiCopilotTurnResult>> sendCopilotTurn({
+    required String userId,
+    required String coachId,
+    required bool isCoach,
+    required String displayName,
+    required String message,
+    required List<Map<String, String>> history,
+    AiTraineeProfileSummary? focusTrainee,
+    List<AiTraineeProfileSummary> trainees = const [],
+    Map<String, Object?> coachStats = const {},
+    bool faqMode = false,
+  });
+
   Future<AiResult<AiNutritionPlanDraft>> generateNutritionPlan({
     required String userId,
     required String goal,
     required double weightKg,
+    int? heightCm,
+    int? age,
+    String? gender,
+    int? trainingDays,
+    int? mealsCount,
+    String? foodSystem,
     required List<String> restrictions,
   });
 

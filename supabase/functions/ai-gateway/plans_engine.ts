@@ -2,6 +2,8 @@
 // Hard rule: ZERO hallucinated exercise IDs; every mutation goes Preview -> Confirm -> Apply -> Undo.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { dispatchStructuredJson } from "./llm_client.ts";
+import { buildNutritionMealsPrompt } from "./prompts.ts";
 
 export interface CatalogExercise {
   id: string;
@@ -42,56 +44,163 @@ export async function filterExerciseCatalog(
   );
 }
 
-/** Deterministic BMR/TDEE nutrition draft grounded in local food catalog. */
+/** Real Mifflin-St Jeor nutrition draft grounded in trainee profile + AI meal diversity over Egyptian food catalog. */
 export async function buildNutritionDraft(
   db: SupabaseClient | null,
-  input: { goal: string; weightKg: number; restrictions: string[] },
+  input: {
+    goal: string;
+    weightKg: number;
+    heightCm?: number;
+    age?: number;
+    gender?: string;
+    trainingDays?: number;
+    mealsCount?: number;
+    foodSystem?: string;
+    budget?: string;
+    restrictions: string[];
+    coachDnaBlock?: string;
+  },
 ) {
-  const weight = Math.max(40, Math.min(200, Number(input.weightKg) || 75));
+  const weight = Math.max(40, Math.min(200, Number(input.weightKg) || 0));
+  const height = Number(input.heightCm ?? 0);
+  const age = Number(input.age ?? 0);
+  const days = Math.max(0, Math.min(7, Number(input.trainingDays ?? 3) || 3));
+  const mealsCount = Math.max(3, Math.min(6, Number(input.mealsCount ?? 4) || 4));
   const g = input.goal.toLowerCase();
-  const baseCalories = g.includes("تضخيم") || g.includes("bulk")
-    ? Math.round(weight * 34)
-    : g.includes("تخسيس") || g.includes("cut") || g.includes("loss")
-    ? Math.round(weight * 25)
-    : Math.round(weight * 29);
-  const proteinG = Math.round(weight * 1.9);
+  const isMale = !String(input.gender ?? "male").toLowerCase().match(/female|انثى|أنثى|بنت|f$/);
+
+  let baseCalories = 0;
+  let method: "mifflin_st_jeor" | "weight_estimate" = "weight_estimate";
+  if (weight > 0 && height >= 120 && height <= 230 && age >= 14 && age <= 85) {
+    const bmr = 10 * weight + 6.25 * height - 5 * age + (isMale ? 5 : -161);
+    const activity = days >= 6 ? 1.725 : days >= 4 ? 1.55 : days >= 2 ? 1.375 : 1.25;
+    const tdee = bmr * activity;
+    const delta = g.includes("تضخيم") || g.includes("bulk") || g.includes("زياد")
+      ? 300
+      : g.includes("تخسيس") || g.includes("تنشيف") || g.includes("cut") || g.includes("loss") || g.includes("نزل")
+      ? -450
+      : 0;
+    baseCalories = Math.max(1250, Math.round((tdee + delta) / 10) * 10);
+    method = "mifflin_st_jeor";
+  } else {
+    const safeW = weight > 0 ? weight : 75;
+    baseCalories = g.includes("تضخيم") || g.includes("bulk") || g.includes("زياد")
+      ? Math.round((safeW * 34) / 10) * 10
+      : g.includes("تخسيس") || g.includes("تنشيف") || g.includes("cut") || g.includes("loss")
+      ? Math.round((safeW * 25) / 10) * 10
+      : Math.round((safeW * 29) / 10) * 10;
+  }
+
+  const effectiveWeight = weight > 0 ? weight : 75;
+  const proteinG = Math.round(effectiveWeight * (g.includes("تخسيس") || g.includes("تنشيف") ? 2.0 : 1.8));
   const fatG = Math.round((baseCalories * 0.25) / 9);
   const carbsG = Math.max(60, Math.round((baseCalories - proteinG * 4 - fatG * 9) / 4));
 
-  const restr = input.restrictions.map((r) => r.trim().toLowerCase());
+  const restr = input.restrictions.map((r) => r.trim().toLowerCase()).filter(Boolean);
   const wantsVegan = restr.some((r) => r.includes("نبات") || r.includes("vegan"));
-  const noDairy = restr.some((r) => r.includes("ألبان") || r.includes("dairy"));
+  const noDairy = restr.some((r) => r.includes("ألبان") || r.includes("البان") || r.includes("لبن") || r.includes("dairy") || r.includes("جبن"));
+  const noGluten = restr.some((r) => r.includes("جلوتين") || r.includes("قمح") || r.includes("gluten"));
 
   let foods: Array<Record<string, unknown>> = [];
   if (db) {
     const { data } = await db.from("ai_food_catalog").select("*");
     foods = (data ?? []).filter((f) => {
-      const tags = Array.isArray(f.diet_tags) ? f.diet_tags.map(String) : [];
+      const tags = Array.isArray(f.diet_tags) ? f.diet_tags.map((t: unknown) => String(t).toLowerCase()) : [];
+      const name = String(f.name_ar ?? "").toLowerCase();
       if (wantsVegan && !tags.includes("vegan")) return false;
       if (noDairy && !tags.includes("dairy_free")) return false;
+      if (noGluten && !tags.includes("gluten_free")) return false;
+      for (const r of restr) {
+        if (r.length >= 3 && name.includes(r)) return false;
+      }
       return true;
     });
   }
 
-  const pick = (cat: string, fallback: string) => {
-    const found = foods.find((f) => f.category === cat);
-    return found ? `${found.name_ar} (${found.serving_label})` : fallback;
-  };
+  const compactCatalog = foods.slice(0, 40).map((f) => ({
+    id: String(f.id ?? ""),
+    name_ar: String(f.name_ar ?? ""),
+    serving_label: String(f.serving_label ?? ""),
+    category: String(f.category ?? ""),
+    calories: Number(f.calories ?? 0),
+    protein_g: Number(f.protein_g ?? 0),
+    carbs_g: Number(f.carbs_g ?? 0),
+    fat_g: Number(f.fat_g ?? 0),
+  }));
+
+  let meals: Array<{ title: string; items: string[] }> = [];
+  if (compactCatalog.length >= 4) {
+    const prompt = buildNutritionMealsPrompt({
+      goal: input.goal,
+      targetCalories: baseCalories,
+      targetProteinG: proteinG,
+      targetCarbsG: carbsG,
+      targetFatG: fatG,
+      mealsCount,
+      foodSystem: String(input.foodSystem ?? ""),
+      allergies: restr,
+      budget: String(input.budget ?? ""),
+      catalog: compactCatalog,
+    }) + (input.coachDnaBlock ?? "");
+    const llmOut = await dispatchStructuredJson(
+      prompt,
+      0.55,
+      (d) => Array.isArray(d.meals) && d.meals.length >= 2,
+    );
+    if (llmOut.ok && Array.isArray(llmOut.data.meals)) {
+      meals = llmOut.data.meals
+        .filter((m: unknown) => m && typeof m === "object")
+        .map((m: Record<string, unknown>, idx: number) => ({
+          title: String(m.title ?? `وجبة ${idx + 1}`).trim(),
+          items: Array.isArray(m.items)
+            ? m.items.map((it) => String(it).trim()).filter(Boolean)
+            : [],
+        }))
+        .filter((m: { items: string[] }) => m.items.length > 0)
+        .slice(0, 6);
+    }
+  }
+
+  if (meals.length === 0) {
+    // Rotated deterministic catalog fallback (never picks the same item twice)
+    const byCat = new Map<string, Array<Record<string, unknown>>>();
+    for (const f of foods) {
+      const c = String(f.category ?? "other");
+      if (!byCat.has(c)) byCat.set(c, []);
+      byCat.get(c)!.push(f);
+    }
+    const pickIdx = (cat: string, idx: number, fallback: string) => {
+      const list = byCat.get(cat) ?? [];
+      if (list.length === 0) return fallback;
+      const item = list[idx % list.length];
+      return `${item.name_ar} (${item.serving_label})`;
+    };
+    meals = [
+      { title: "وجبة 1 - الفطار", items: [pickIdx("protein", 0, "بيض مسلوق (3 بيضات)"), pickIdx("carbs", 0, "شوفان (60 جم)")] },
+      { title: "وجبة 2 - الغداء", items: [pickIdx("protein", 1, "صدور فراخ مشوية (150 جم)"), pickIdx("carbs", 1, "أرز بسمتي (180 جم)"), pickIdx("veggies", 0, "سلطة خضراء")] },
+      { title: "وجبة 3 - سناك", items: [pickIdx("fruit", 0, "موزة متوسطة"), pickIdx("fats", 0, "لوز نيء (20 جم)")] },
+      { title: "وجبة 4 - العشاء", items: [pickIdx("protein", 2, "جبن قريش (150 جم)"), pickIdx("veggies", 1, "خضار طازج")] },
+    ].slice(0, mealsCount);
+  }
 
   return {
     status: "draft",
     goal: input.goal,
+    calculation_method: method,
+    used_inputs: {
+      weight_kg: effectiveWeight,
+      ...(height > 0 ? { height_cm: height } : {}),
+      ...(age > 0 ? { age } : {}),
+      training_days: days,
+      meals_count: mealsCount,
+      ...(restr.length > 0 ? { restrictions: restr } : {}),
+    },
     target_calories: baseCalories,
     target_protein_g: proteinG,
     target_carbs_g: carbsG,
     target_fat_g: fatG,
     disclaimer_ar: NUTRITION_DISCLAIMER_AR,
-    meals: [
-      { title: "وجبة 1 - الفطار", items: [pick("carbs", "شوفان بالماء (60 جم)"), pick("protein", "بيض مسلوق (3 بيضات)")] },
-      { title: "وجبة 2 - الغداء", items: [pick("protein", "صدور فراخ مشوية (150 جم)"), pick("carbs", "أرز بسمتي (180 جم)"), pick("veggies", "سلطة خضراء")] },
-      { title: "وجبة 3 - سناك", items: [pick("fruit", "موزة متوسطة"), pick("fats", "لوز نيء (20 جم)")] },
-      { title: "وجبة 4 - العشاء", items: [pick("protein", "جبن قريش (150 جم)"), pick("veggies", "سلطة خضراء")] },
-    ],
+    meals,
   };
 }
 

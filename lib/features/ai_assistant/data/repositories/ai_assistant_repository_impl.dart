@@ -2,6 +2,7 @@ import 'dart:developer';
 
 import 'package:team_ar/core/config/ai_feature_flags_config.dart';
 import 'package:team_ar/features/ai_assistant/data/datasources/ai_gateway_client.dart';
+import 'package:team_ar/features/ai_assistant/domain/entities/ai_copilot_models.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_models.dart';
 import 'package:team_ar/features/ai_assistant/domain/entities/ai_plan_models.dart';
 import 'package:team_ar/features/ai_assistant/domain/repositories/ai_assistant_repository.dart';
@@ -271,10 +272,50 @@ class AiAssistantRepositoryImpl implements AiAssistantRepository {
       });
 
   @override
+  Future<AiResult<AiCopilotTurnResult>> sendCopilotTurn({
+    required String userId,
+    required String coachId,
+    required bool isCoach,
+    required String displayName,
+    required String message,
+    required List<Map<String, String>> history,
+    AiTraineeProfileSummary? focusTrainee,
+    List<AiTraineeProfileSummary> trainees = const [],
+    Map<String, Object?> coachStats = const {},
+    bool faqMode = false,
+  }) =>
+      _guard(() async {
+        final json = await _client.invoke(
+          'copilot/turn',
+          userId: userId,
+          platform: _platform,
+          payload: {
+            'coachId': coachId,
+            'role': isCoach ? 'coach' : 'trainee',
+            'displayName': displayName,
+            'message': message,
+            'history': history,
+            if (focusTrainee != null) 'focusTrainee': focusTrainee.toJson(),
+            if (isCoach && trainees.isNotEmpty)
+              'trainees': trainees.map((t) => t.toJson()).toList(),
+            if (isCoach) 'coachStats': coachStats,
+            'faqMode': faqMode,
+          },
+        );
+        return AiCopilotTurnResult.fromJson(json);
+      });
+
+  @override
   Future<AiResult<AiNutritionPlanDraft>> generateNutritionPlan({
     required String userId,
     required String goal,
     required double weightKg,
+    int? heightCm,
+    int? age,
+    String? gender,
+    int? trainingDays,
+    int? mealsCount,
+    String? foodSystem,
     required List<String> restrictions,
   }) =>
       _guard(() async {
@@ -285,6 +326,14 @@ class AiAssistantRepositoryImpl implements AiAssistantRepository {
           payload: {
             'goal': goal,
             'weightKg': weightKg,
+            if (heightCm != null && heightCm > 0) 'heightCm': heightCm,
+            if (age != null && age > 0) 'age': age,
+            if (gender != null && gender.isNotEmpty) 'gender': gender,
+            if (trainingDays != null && trainingDays > 0)
+              'trainingDays': trainingDays,
+            if (mealsCount != null && mealsCount > 0) 'mealsCount': mealsCount,
+            if (foodSystem != null && foodSystem.isNotEmpty)
+              'foodSystem': foodSystem,
             'restrictions': restrictions,
           },
         );

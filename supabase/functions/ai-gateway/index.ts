@@ -17,6 +17,7 @@ import {
   resolvePromptOverride,
 } from "./config_and_audit.ts";
 import { hasAnyProvider, poolHealthSnapshot } from "./key_pool.ts";
+import { handleCopilotTurn } from "./copilot_engine.ts";
 import { dispatchStructuredJson, redactPii } from "./llm_client.ts";
 import {
   applyRevision,
@@ -166,7 +167,13 @@ serve(async (req) => {
     ? (body.mode === "faq" ? "ai_faq_auto_reply" : body.mode === "trainee_lookup" ? "ai_trainee_lookup" : "ai_suggest_reply")
     : FLAG_FOR_ACTION[action];
 
-  if (requiredFlag && !isFlagAllowed(cfg, requiredFlag, platform, userId)) {
+  if (action === "copilot/turn") {
+    const anyAllowed = cfg.kill_switch === false &&
+      ((platform === "ios" ? cfg.ai_enabled_ios : cfg.ai_enabled_android) || cfg.allowed_user_ids.includes(userId));
+    if (!anyAllowed) {
+      return json({ error: "feature_disabled", message: "الميزة غير مفعلة حالياً" }, 403);
+    }
+  } else if (requiredFlag && !isFlagAllowed(cfg, requiredFlag, platform, userId)) {
     return json({ error: "feature_disabled", message: "الميزة غير مفعلة حالياً" }, 403);
   }
 
@@ -331,13 +338,37 @@ serve(async (req) => {
       return json({ status: "draft", title, days });
     }
 
-    // 12) Nutrition Plan Generator (with mandatory disclaimer)
+    // 12) Nutrition Plan Generator (Mifflin-St Jeor + AI varied Egyptian meals + mandatory disclaimer)
     if (action === "plan/nutrition") {
+      const dnaBlock = await loadActiveCoachDnaPromptBlock(db, String(body.coachId ?? userId), ["nutrition", "general"]);
       return json(await buildNutritionDraft(db, {
         goal: String(body.goal ?? "لياقة"),
-        weightKg: Number(body.weightKg ?? 75),
+        weightKg: Number(body.weightKg ?? 0),
+        heightCm: Number(body.heightCm ?? 0) || undefined,
+        age: Number(body.age ?? 0) || undefined,
+        gender: body.gender ? String(body.gender) : undefined,
+        trainingDays: Number(body.trainingDays ?? 0) || undefined,
+        mealsCount: Number(body.mealsCount ?? 0) || undefined,
+        foodSystem: body.foodSystem ? String(body.foodSystem) : undefined,
+        budget: body.budget ? String(body.budget) : undefined,
         restrictions: Array.isArray(body.restrictions) ? body.restrictions.map(String) : [],
+        coachDnaBlock: dnaBlock,
       }));
+    }
+
+    // Unified Role-Aware Multi-Turn Copilot Turn (Coach & Trainee)
+    if (action === "copilot/turn") {
+      const out = await handleCopilotTurn(db, body, userId, cfg);
+      await logAudit(db, {
+        userId,
+        coachId: String(body.coachId ?? ""),
+        traineeId: String((body.focusTrainee as Record<string, unknown> | undefined)?.id ?? ""),
+        featureFlag: "copilot_turn",
+        promptVersion: cfg.prompt_version,
+        latencyMs: Date.now() - startedAt,
+        outcome: out.blocked_safety === true ? "blocked_safety" : "ok",
+      });
+      return json(out);
     }
 
     // 13 & 17) Real Active Plans Fetch, Draft Commit, Edit Preview -> Apply -> Undo
