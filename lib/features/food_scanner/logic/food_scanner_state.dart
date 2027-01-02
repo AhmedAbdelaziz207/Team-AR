@@ -110,6 +110,7 @@ sealed class FoodScannerState {
     Map<String, UsualPortionEntry>? usualPortions,
     AiScanQuotaInfo? quota,
     bool isSaved = false,
+    bool consentForDataset = false,
   }) =>
       FoodScannerSuccess(
         baseResult: baseResult,
@@ -118,6 +119,7 @@ sealed class FoodScannerState {
         planEvaluation: planEvaluation,
         isSaved: isSaved,
         hasUnsavedChanges: !isSaved,
+        consentForDataset: consentForDataset,
         history: history ?? this.history,
         todayHydrationLogs: hydrationLogs ?? todayHydrationLogs,
         todayTotals: todayTotals ?? this.todayTotals,
@@ -280,6 +282,7 @@ final class FoodScannerSuccess extends FoodScannerState {
   final bool isSaving;
   final bool isSaved;
   final bool hasUnsavedChanges;
+  final bool consentForDataset;
 
   FoodScanResult get displayResult => baseResult.scaled(portionMultiplier);
 
@@ -292,6 +295,7 @@ final class FoodScannerSuccess extends FoodScannerState {
     this.isSaving = false,
     this.isSaved = false,
     this.hasUnsavedChanges = true,
+    this.consentForDataset = false,
     super.history,
     super.todayHydrationLogs,
     super.todayTotals,
@@ -315,6 +319,7 @@ final class FoodScannerSuccess extends FoodScannerState {
     bool? isSaving,
     bool? isSaved,
     bool? hasUnsavedChanges,
+    bool? consentForDataset,
     List<FoodScanResult>? history,
     List<HydrationLogEntry>? todayHydrationLogs,
     DailyScannedNutritionSummary? todayTotals,
@@ -337,6 +342,7 @@ final class FoodScannerSuccess extends FoodScannerState {
         isSaving: isSaving ?? this.isSaving,
         isSaved: isSaved ?? this.isSaved,
         hasUnsavedChanges: hasUnsavedChanges ?? this.hasUnsavedChanges,
+        consentForDataset: consentForDataset ?? this.consentForDataset,
         history: history ?? this.history,
         todayHydrationLogs: todayHydrationLogs ?? this.todayHydrationLogs,
         todayTotals: todayTotals ?? this.todayTotals,

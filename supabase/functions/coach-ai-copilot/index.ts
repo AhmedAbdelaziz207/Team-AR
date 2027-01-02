@@ -18,10 +18,11 @@ import {
   buildWelcomePrompt,
 } from "./prompts.ts";
 import { dispatchTextJson, hasAnyTextProvider } from "./text_dispatcher.ts";
+import { sanitizeForPrompt, verifyCoachAppToken } from "./security_guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-app-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -56,6 +57,11 @@ serve(async (req) => {
         status: hasAnyTextProvider() ? "ready" : "unconfigured",
         pools: poolHealthSnapshot(),
       });
+    }
+
+    const tokenCheck = await verifyCoachAppToken(req, coachId);
+    if (!tokenCheck.ok) {
+      return json({ error: tokenCheck.error }, tokenCheck.status);
     }
 
     if (action === "record_reply_feedback") {
@@ -123,7 +129,7 @@ serve(async (req) => {
           .filter((m: unknown) => m && typeof m === "object")
           .map((m: Record<string, unknown>) => ({
             role: (m.role === "coach" ? "coach" : "trainee") as "coach" | "trainee",
-            text: String(m.text ?? "").trim(),
+            text: sanitizeForPrompt(m.text ?? "", 500),
           }))
           .filter((m: { text: string }) => m.text.length > 0)
         : [];

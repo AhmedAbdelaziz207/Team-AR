@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:team_ar/core/di/dependency_injection.dart';
 import 'package:team_ar/core/network/api_service.dart';
+import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/features/chat/model/chat_model.dart';
 import 'package:team_ar/features/home/admin/data/trainee_model.dart';
 import 'package:team_ar/features/home/admin/repos/trainees_repository.dart';
@@ -86,6 +88,13 @@ class CoachAiCopilotService {
         if (remindDays != null) 'remind_days': remindDays,
       };
 
+  Future<Map<String, String>> _authHeaders() async {
+    final token =
+        (await SharedPreferencesHelper.getString(AppConstants.token))?.trim() ??
+            '';
+    return token.isNotEmpty ? {'x-app-token': token} : const {};
+  }
+
   /// Returns a personalized welcome message in the coach's authentic voice,
   /// or `null` if a welcome was already sent to [traineeId].
   Future<String?> generateWelcomeMessage({
@@ -103,10 +112,12 @@ class CoachAiCopilotService {
 
     String? message;
     try {
+      final headers = await _authHeaders();
       final resp = await _clientProvider()
           .functions
           .invoke(
             'coach-ai-copilot',
+            headers: headers,
             body: {
               'action': 'welcome',
               'coachId': coachId.trim(),
@@ -151,10 +162,12 @@ class CoachAiCopilotService {
       }
       await prefs.setInt('$_styleSyncPrefix$cleanCoachId', nowMs);
 
+      final headers = await _authHeaders();
       await _clientProvider()
           .functions
           .invoke(
             'coach-ai-copilot',
+            headers: headers,
             body: {'action': 'learn_style', 'coachId': cleanCoachId},
           )
           .timeout(const Duration(seconds: 18));
@@ -211,10 +224,12 @@ class CoachAiCopilotService {
         .toList();
 
     try {
+      final headers = await _authHeaders();
       final resp = await _clientProvider()
           .functions
           .invoke(
             'coach-ai-copilot',
+            headers: headers,
             body: {
               'action': 'reply_suggestions',
               'coachId': coachId.trim(),
@@ -247,8 +262,10 @@ class CoachAiCopilotService {
   }) async {
     if (coachId.isEmpty || traineeId.isEmpty || suggestedText.isEmpty) return;
     try {
+      final headers = await _authHeaders();
       await _clientProvider().functions.invoke(
         'coach-ai-copilot',
+        headers: headers,
         body: {
           'action': 'record_reply_feedback',
           'coachId': coachId,

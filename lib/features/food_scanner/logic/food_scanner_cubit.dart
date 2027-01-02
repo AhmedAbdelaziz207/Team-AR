@@ -279,6 +279,12 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
     }
   }
 
+  void toggleDatasetConsent(bool value) {
+    final s = state;
+    if (s is! FoodScannerSuccess || s.consentForDataset == value) return;
+    emit(s.copyWith(consentForDataset: value));
+  }
+
   /// Idempotent explicit save triggered by the sticky bottom "إضافة لليوميات" button.
   Future<({FoodScanResult saved, bool wasAlreadySaved})?> commitCurrentMeal() async {
     final s = state;
@@ -296,6 +302,7 @@ class FoodScannerCubit extends Cubit<FoodScannerState> {
       currentUsualPortions: s.usualPortions,
       plateSizeHint: s.plateSizeHint,
       wasAlreadySaved: wasAlreadySaved,
+      consentForDataset: s.consentForDataset,
     );
     if (isClosed) return null;
 

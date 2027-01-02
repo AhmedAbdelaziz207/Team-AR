@@ -17,7 +17,7 @@ import {
   resolvePromptOverride,
 } from "./config_and_audit.ts";
 import { hasAnyProvider, poolHealthSnapshot } from "./key_pool.ts";
-import { checkContentSafety, dispatchStructuredJson, redactPii } from "./llm_client.ts";
+import { dispatchStructuredJson, redactPii } from "./llm_client.ts";
 import {
   applyRevision,
   buildNutritionDraft,
@@ -46,10 +46,15 @@ import {
   buildVoiceIntentPrompt,
   buildWorkoutPickPrompt,
 } from "./prompts.ts";
+import {
+  checkSafetyBeforeFaq,
+  sanitizeForPrompt,
+  verifyCallerAppToken,
+} from "./security_guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-platform",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-platform, x-app-token",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
@@ -108,7 +113,7 @@ serve(async (req) => {
   const body = req.method === "POST" ? await req.json().catch(() => ({})) as Record<string, unknown> : {};
   const action = resolveAction(url, body, req.method);
   const platform = String(body.platform ?? req.headers.get("x-platform") ?? "android").toLowerCase();
-  const userId = String(body.userId ?? body.coachId ?? "").trim();
+  const claimedUserId = String(body.userId ?? body.coachId ?? "").trim();
 
   const cfg = await loadConfig(db);
   if (action === "health") {
@@ -127,6 +132,21 @@ serve(async (req) => {
       medium_risk_days: cfg.medium_risk_days,
       flags: cfg.flags,
     });
+  }
+
+  // Verify Team-AR custom app token (JWT exp + claim match + optional HMAC signature)
+  // Cron-secret dispatch bypasses app token check.
+  const cronSecret = (Deno.env.get("CRON_SECRET") ?? "").trim();
+  const isCronDispatch = action === "reminders/dispatch-due" && Boolean(
+    cronSecret && (req.headers.get("x-cron-secret") ?? "").trim() === cronSecret,
+  );
+  let userId = claimedUserId;
+  if (!isCronDispatch) {
+    const tokenCheck = await verifyCallerAppToken(req, claimedUserId);
+    if (!tokenCheck.ok) {
+      return json({ error: tokenCheck.error, message: tokenCheck.message }, tokenCheck.status);
+    }
+    if (tokenCheck.verifiedUserId && !userId) userId = tokenCheck.verifiedUserId;
   }
 
   if (action === "feedback") {
@@ -161,7 +181,12 @@ serve(async (req) => {
       const tone = String(body.tone ?? "auto");
       const coachId = String(body.coachId ?? userId);
       const trainee = redactPii((body.trainee ?? {}) as Record<string, unknown>);
-      const convo = Array.isArray(body.conversation) ? redactPii(body.conversation) as Array<{ role: string; text: string }> : [];
+      const convo = Array.isArray(body.conversation)
+        ? (redactPii(body.conversation) as Array<{ role: string; text: string }>).map((m) => ({
+          role: m.role === "coach" ? "coach" : "trainee",
+          text: sanitizeForPrompt(m.text, 500),
+        }))
+        : [];
       const dnaBlock = await loadActiveCoachDnaPromptBlock(db, coachId, ["communication", "training", "nutrition", "general"]);
       const prompt = await resolvePromptOverride(db, cfg.prompt_version, "suggest_reply", buildSuggestReplyPrompt(tone, trainee, convo)) + dnaBlock;
       const out = await dispatchStructuredJson(prompt, 0.55, (d) => Array.isArray(d.replies) && d.replies.length > 0);
@@ -204,11 +229,12 @@ serve(async (req) => {
     }
 
     if (action === "chat") {
-      const message = String(body.message ?? "").trim();
-      const safety = checkContentSafety(message);
+      const message = sanitizeForPrompt(body.message ?? "", 1000);
+      // Acute medical red flags & safety check ALWAYS run BEFORE FAQ matching!
+      const safety = checkSafetyBeforeFaq(message);
       if (!safety.safe) {
         await logAudit(db, { userId, featureFlag: requiredFlag ?? "ai_faq_auto_reply", promptVersion: cfg.prompt_version, outcome: "blocked_safety" });
-        return json({ answer: safety.message, escalated: false, blocked_safety: true });
+        return json({ answer: safety.message, escalated: false, blocked_safety: true, is_acute: Boolean(safety.isAcute) });
       }
       if (body.mode === "faq") {
         const coachId = String(body.coachId ?? "");
@@ -403,10 +429,10 @@ serve(async (req) => {
 
     // 17) Voice Intent (preview diff before confirm!)
     if (action === "voice/intent") {
-      const transcript = String(body.transcript ?? "").trim();
+      const transcript = sanitizeForPrompt(body.transcript ?? "", 500);
       const currentPlan = (body.currentPlan ?? {}) as Record<string, unknown>;
-      const safety = checkContentSafety(transcript);
-      if (!safety.safe) return json({ intent: "blocked_safety", clarification_question: safety.message });
+      const safety = checkSafetyBeforeFaq(transcript);
+      if (!safety.safe) return json({ intent: "blocked_safety", clarification_question: safety.message, is_acute: Boolean(safety.isAcute) });
       const out = await dispatchStructuredJson(buildVoiceIntentPrompt(transcript, currentPlan), 0.15);
       if (!out.ok) return json({ error: out.reason, message: "مش قادر أفهم الأمر دلوقتي، جرّب تاني" }, 502);
       const d = out.data;
@@ -481,14 +507,26 @@ serve(async (req) => {
       }));
     }
     if (action === "trainee/explain-exercise") {
+      const qSafe = body.question ? sanitizeForPrompt(body.question, 400) : undefined;
+      if (qSafe) {
+        const safety = checkSafetyBeforeFaq(qSafe);
+        if (!safety.safe) {
+          return json({
+            exercise_name: String(body.exerciseName ?? ""),
+            explanation_ar: safety.message,
+            blocked_safety: true,
+            is_acute: Boolean(safety.isAcute),
+          });
+        }
+      }
       return json(await explainExerciseForTrainee({
-        exerciseName: String(body.exerciseName ?? ""),
+        exerciseName: sanitizeForPrompt(body.exerciseName ?? "", 120),
         targetSets: Number(body.targetSets ?? 3),
-        targetReps: String(body.targetReps ?? "10-12"),
-        tempo: String(body.tempo ?? "3-1-2"),
+        targetReps: sanitizeForPrompt(body.targetReps ?? "10-12", 40),
+        tempo: sanitizeForPrompt(body.tempo ?? "3-1-2", 20),
         rir: Number(body.rir ?? 2),
-        coachTip: String(body.coachTip ?? ""),
-        question: body.question ? String(body.question) : undefined,
+        coachTip: sanitizeForPrompt(body.coachTip ?? "", 400),
+        question: qSafe,
       }));
     }
     if (action === "change-requests/submit") {

@@ -35,6 +35,7 @@ class FoodScannerPersistenceHelper {
     required Map<String, UsualPortionEntry> currentUsualPortions,
     required PlateSizeHint plateSizeHint,
     required bool wasAlreadySaved,
+    bool consentForDataset = false,
   }) async {
     final traineeId = dietContext?.traineeId ?? '';
     final eval = FoodScanContextReconciler.evaluateIfAvailable(
@@ -48,7 +49,7 @@ class FoodScannerPersistenceHelper {
       isSynced: false,
     );
 
-    if (!toSave.sourceType.isZeroAi) {
+    if (consentForDataset && !toSave.sourceType.isZeroAi) {
       final isCoach = dietContext?.isCoachOrAdmin ?? false;
       repo.submitLearningFeedback(
         originalAi: originalAi ?? baseResult,
@@ -59,6 +60,7 @@ class FoodScannerPersistenceHelper {
             ? 'coach_verified'
             : (toSave.isCalibratedByUser ? 'meal_calibrate' : 'accurate_confirm'),
         plateSizeHint: plateSizeHint,
+        consentForDataset: true,
       );
     }
 

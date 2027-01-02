@@ -280,6 +280,17 @@ void main() {
       final edgeJson = ctx.toEdgeFunctionJson();
       expect(edgeJson['personal_portion_priors'], isA<List>());
 
+      // Explicit opt-in consent gate: default false MUST return null.
+      final denied = FoodAiLearningService.buildLearningPayload(
+        originalAi: aiRaw,
+        calibrated: calibrated,
+        traineeId: 't_99',
+        actorRole: 'trainer',
+        eventType: 'coach_verified',
+        localeOverride: 'ar',
+      );
+      expect(denied, isNull);
+
       final payload = FoodAiLearningService.buildLearningPayload(
         originalAi: aiRaw,
         calibrated: calibrated,
@@ -287,8 +298,10 @@ void main() {
         actorRole: 'trainer',
         eventType: 'coach_verified',
         localeOverride: 'ar',
+        consentForDataset: true,
       )!;
 
+      expect(payload['consent_for_dataset'], isTrue);
       expect(payload['event_type'], equals('coach_verified'));
       expect(payload['model_used'], equals('gemini-3.5-flash-lite'));
       expect(payload['healed_response_json'], isA<Map>());

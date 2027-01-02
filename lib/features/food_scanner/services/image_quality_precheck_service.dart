@@ -40,7 +40,7 @@ class ImageQualityPrecheckService {
 
   static const int _minValidBytes = 3 * 1024; // 3 KB (guards blank/corrupt files)
   static const int _maxRawBytes = 18 * 1024 * 1024; // 18 MB hard ceiling
-  static const int maxUploadBase64Length = 4100000; // Synced under Edge 4.2M cap
+  static const int maxUploadBase64Length = 3500000; // Synced with Edge 3.5M cap
 
   static bool isBase64WithinBudget(int base64Length) =>
       base64Length > 0 && base64Length <= maxUploadBase64Length;
@@ -77,7 +77,7 @@ class ImageQualityPrecheckService {
     }
 
     Uint8List compressed = await _compressAdaptive(imageFile, scanMode);
-    if (compressed.length > 2900000) {
+    if (compressed.length > 2500000) {
       compressed = await _compressAt(imageFile, maxDim: 768, quality: 62, fallback: compressed);
     }
     if (compressed.length < 1500) {

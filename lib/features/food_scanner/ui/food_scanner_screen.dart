@@ -325,6 +325,8 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
                           dietContext: state.dietContext,
                           usualPortions: state.usualPortions,
                           isAdoptingSwap: state.isAdoptingSwap,
+                          consentForDataset: state.consentForDataset,
+                          onConsentChanged: cubit.toggleDatasetConsent,
                           onContainerSizeChanged: cubit.setContainerSizeHint,
                           onPortionChanged: cubit.setPortionMultiplier,
                           onToggleQuickAdjustment: cubit.toggleQuickAdjustment,

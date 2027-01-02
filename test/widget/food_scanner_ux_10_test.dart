@@ -19,6 +19,7 @@ import 'package:team_ar/features/food_scanner/widgets/sections/nutrition_result_
 
 class _FakeRepo extends Fake implements FoodScannerRepository {
   final List<FoodScanResult> saved = [];
+  int feedbackCalls = 0;
 
   @override
   Future<List<FoodScanResult>> getHistory({
@@ -61,8 +62,11 @@ class _FakeRepo extends Fake implements FoodScannerRepository {
     String? actorRole,
     required String eventType,
     PlateSizeHint plateSizeHint = PlateSizeHint.medium,
-  }) async =>
-      true;
+    bool consentForDataset = false,
+  }) async {
+    feedbackCalls++;
+    return consentForDataset;
+  }
 
   @override
   Future<FoodAnalyzeResponse> analyzeFoodPhotoWithQuota(
@@ -218,6 +222,8 @@ void main() {
                 targetCalories: 2100,
               ),
               isAdoptingSwap: false,
+              consentForDataset: false,
+              onConsentChanged: (_) {},
               onContainerSizeChanged: (_) {},
               onPortionChanged: (_) {},
               onToggleQuickAdjustment: (_) {},
@@ -252,6 +258,10 @@ void main() {
     expect(find.text('11.5 جم'), findsOneWidget);
     expect(find.text('2.2 جم'), findsOneWidget);
     expect(find.text('620 ملجم'), findsOneWidget);
+    // Optional opt-in dataset consent toggle defaults OFF inside collapsed Details.
+    final consentSwitch = find.byType(SwitchListTile);
+    expect(consentSwitch, findsOneWidget);
+    expect(tester.widget<SwitchListTile>(consentSwitch).value, isFalse);
   });
 
   testWidgets('FoodScannerScreen: no daily total/water card, sticky Add with Undo, zero overflow on 320x568 @ 1.5x', (tester) async {
@@ -303,6 +313,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.saved.length, equals(1));
+    // Dataset feedback MUST NOT be submitted when opt-in consent is OFF.
+    expect(repo.feedbackCalls, equals(0));
     expect(find.text('تراجع'), findsOneWidget);
     expect(find.text('تمت الإضافة لليوميات ✓'), findsOneWidget);
 

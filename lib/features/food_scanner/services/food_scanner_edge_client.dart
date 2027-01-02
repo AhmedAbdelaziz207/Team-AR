@@ -4,6 +4,8 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 import 'package:team_ar/features/food_scanner/models/trainee_diet_context.dart';
@@ -38,16 +40,25 @@ class FoodScannerEdgeClient {
 
   FoodScannerEdgeClient(this._clientProvider);
 
+  Future<Map<String, String>> _authHeaders() async {
+    final token =
+        (await SharedPreferencesHelper.getString(AppConstants.token))?.trim() ??
+            '';
+    return token.isNotEmpty ? {'x-app-token': token} : const {};
+  }
+
   Future<AiScanQuotaInfo?> fetchDailyQuota({
     required String traineeId,
     String? role,
   }) async {
     if (traineeId.trim().isEmpty) return null;
     try {
+      final headers = await _authHeaders();
       final response = await _clientProvider()
           .functions
           .invoke(
             'analyze-food',
+            headers: headers,
             body: {
               'action': 'quota',
               'traineeId': traineeId,
@@ -90,10 +101,12 @@ class FoodScannerEdgeClient {
     final cleanNote = userNote?.trim() ?? '';
 
     try {
+      final headers = await _authHeaders();
       final response = await _clientProvider()
           .functions
           .invoke(
             'analyze-food',
+            headers: headers,
             body: {
               'imageBase64': prepared.base64Data,
               'imageHash': prepared.sha256Hash,

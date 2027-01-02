@@ -1,6 +1,8 @@
 import 'dart:developer';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/core/utils/app_constants.dart';
 import 'package:team_ar/core/utils/safe_tr.dart';
 import 'package:team_ar/features/food_scanner/models/food_scan_result.dart';
 
@@ -114,8 +116,10 @@ class FoodAiLearningService {
     required String eventType,
     PlateSizeHint plateSizeHint = PlateSizeHint.medium,
     String? localeOverride,
+    bool consentForDataset = false,
   }) {
-    if (!calibrated.isFood) return null;
+    // Explicit opt-in consent gate: never build or submit dataset feedback unless consented.
+    if (!consentForDataset || !calibrated.isFood) return null;
 
     // O(1) lookup map of original AI item predictions by normalized key
     final origByKey = <String, ScannedFoodItem>{};
@@ -207,6 +211,7 @@ class FoodAiLearningService {
       'actor_role': role.isEmpty ? 'trainee' : role,
       'event_type': eventType,
       'scan_mode': calibrated.scanMode.apiValue,
+      'consent_for_dataset': true,
       if (calibrated.modelUsed != null) 'model_used': calibrated.modelUsed,
       if (calibrated.providerUsed != null)
         'provider_used': calibrated.providerUsed,
@@ -225,7 +230,9 @@ class FoodAiLearningService {
     String? actorRole,
     required String eventType,
     PlateSizeHint plateSizeHint = PlateSizeHint.medium,
+    bool consentForDataset = false,
   }) async {
+    if (!consentForDataset) return false;
     final payload = buildLearningPayload(
       originalAi: originalAi,
       calibrated: calibrated,
@@ -233,6 +240,7 @@ class FoodAiLearningService {
       actorRole: actorRole,
       eventType: eventType,
       plateSizeHint: plateSizeHint,
+      consentForDataset: consentForDataset,
     );
     if (payload == null) return false;
 
@@ -243,10 +251,15 @@ class FoodAiLearningService {
       return true;
     } catch (_) {
       try {
+        final token =
+            (await SharedPreferencesHelper.getString(AppConstants.token))
+                    ?.trim() ??
+                '';
         final res = await _clientProvider()
             .functions
             .invoke(
               'analyze-food',
+              headers: token.isNotEmpty ? {'x-app-token': token} : const {},
               body: {'action': 'feedback', 'payload': payload},
             )
             .timeout(const Duration(seconds: 8));

@@ -4,6 +4,8 @@ import 'dart:developer';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:team_ar/core/config/ai_feature_flags_config.dart';
+import 'package:team_ar/core/prefs/shared_pref_manager.dart';
+import 'package:team_ar/core/utils/app_constants.dart';
 
 /// Persists the last fetched remote AI feature flags snapshot for 24h TTL.
 /// Always fails closed to [AiFeatureFlagsSnapshot.allOff] on error or expiry.
@@ -53,17 +55,28 @@ class AiGatewayClient {
   AiGatewayClient({SupabaseClient Function()? clientProvider})
       : _clientProvider = clientProvider ?? (() => Supabase.instance.client);
 
+  Future<Map<String, String>> _headers(String platform) async {
+    final token =
+        (await SharedPreferencesHelper.getString(AppConstants.token))?.trim() ??
+            '';
+    return {
+      'x-platform': platform,
+      if (token.isNotEmpty) 'x-app-token': token,
+    };
+  }
+
   Future<Map<String, Object?>> invoke(
     String action, {
     required String userId,
     required String platform,
     Map<String, Object?> payload = const {},
   }) async {
+    final headers = await _headers(platform);
     final resp = await _clientProvider()
         .functions
         .invoke(
           'ai-gateway',
-          headers: {'x-platform': platform},
+          headers: headers,
           body: {
             'action': action,
             'userId': userId,

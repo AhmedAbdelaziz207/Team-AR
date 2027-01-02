@@ -25,6 +25,8 @@ class NutritionResultSection extends StatelessWidget {
   final TraineeDietContext? dietContext;
   final Map<String, UsualPortionEntry> usualPortions;
   final bool isAdoptingSwap;
+  final bool consentForDataset;
+  final ValueChanged<bool>? onConsentChanged;
   final ValueChanged<ContainerSizeHint> onContainerSizeChanged;
   final ValueChanged<double> onPortionChanged;
   final ValueChanged<String> onToggleQuickAdjustment;
@@ -42,6 +44,8 @@ class NutritionResultSection extends StatelessWidget {
     required this.dietContext,
     this.usualPortions = const {},
     required this.isAdoptingSwap,
+    this.consentForDataset = false,
+    this.onConsentChanged,
     required this.onContainerSizeChanged,
     required this.onPortionChanged,
     required this.onToggleQuickAdjustment,
@@ -138,11 +142,64 @@ class NutritionResultSection extends StatelessWidget {
                   SizedBox(height: 12.h),
                   _CoachTipRow(tip: result.coachTipAr),
                 ],
+                if (!result.sourceType.isZeroAi && onConsentChanged != null) ...[
+                  SizedBox(height: 12.h),
+                  _DatasetConsentToggle(
+                    value: consentForDataset,
+                    onChanged: onConsentChanged!,
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DatasetConsentToggle extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _DatasetConsentToggle({
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: FoodScannerTokens.canvas,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(FoodScannerTokens.controlRadius),
+        side: const BorderSide(color: FoodScannerTokens.borderSubtle),
+      ),
+      child: SwitchListTile(
+        dense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 2.h),
+        activeThumbColor: FoodScannerTokens.primary,
+        value: value,
+        onChanged: onChanged,
+        title: Text(
+          'المساهمة لتحسين دقة التحليل (اختياري)',
+          style: TextStyle(
+            fontFamily: 'Cairo',
+            fontSize: 11.sp,
+            fontWeight: FontWeight.w700,
+            color: FoodScannerTokens.inkPrimary,
+          ),
+        ),
+        subtitle: Text(
+          'مشاركة بيانات تعديل الوزن فقط بدون بيانات شخصية عند التفعيل.',
+          style: TextStyle(
+            fontFamily: 'Cairo',
+            fontSize: 10.sp,
+            color: FoodScannerTokens.inkMuted,
+          ),
+        ),
+      ),
     );
   }
 }

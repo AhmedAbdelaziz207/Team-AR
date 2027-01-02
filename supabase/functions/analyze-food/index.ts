@@ -10,11 +10,12 @@ import { poolHealthSnapshot } from "./key_pool.ts";
 import { getLearnedSnapshot, recordLearningFeedbackViaRest } from "./learned_priors.ts";
 import { reconcileNutritionMath, type ScanModeApi } from "./nutrition_reference.ts";
 import { buildPrompt, NUTRITION_SCHEMA } from "./prompts.ts";
+import { sanitizeForPrompt, validateImageMagicBytes } from "./image_validator.ts";
 import { dispatchVision, hasAnyConfiguredVisionProvider } from "./vision_dispatcher.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-app-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -55,6 +56,10 @@ serve(async (req) => {
       const payload = (body?.payload && typeof body.payload === "object")
         ? body.payload as Record<string, unknown>
         : body as Record<string, unknown>;
+      // Explicit opt-in consent gate: NEVER persist training/dataset feedback unless consented!
+      if (payload.consent_for_dataset !== true) {
+        return jsonResponse({ ok: true, skipped: true, reason: "consent_not_granted" }, 200);
+      }
       const result = await recordLearningFeedbackViaRest(payload);
       return jsonResponse(result, result.ok === false ? 422 : 200);
     }
@@ -68,18 +73,23 @@ serve(async (req) => {
       return jsonResponse({ error: "No vision AI provider keys are configured in Supabase secrets." }, 500);
     }
 
-    const imageBase64 = String(body?.imageBase64 ?? "").trim();
-    const mimeType = String(body?.mimeType ?? "image/jpeg").trim();
+    const rawImageBase64 = String(body?.imageBase64 ?? "").trim();
+    const rawMimeType = String(body?.mimeType ?? "image/jpeg").trim();
     const rawScanMode = String(body?.scanMode ?? "plate").trim().toLowerCase();
     const scanMode: ScanModeApi = rawScanMode === "label" ? "label" : rawScanMode === "water" ? "water" : "plate";
     const locale: "ar" | "en" = String(body?.locale ?? "ar").trim().toLowerCase().startsWith("en") ? "en" : "ar";
-    const userNote = String(body?.userNote ?? "").trim().slice(0, 400);
+    const userNote = sanitizeForPrompt(body?.userNote ?? "", 400);
     const plateSizeHint = String(body?.plateSizeHint ?? "").trim().toLowerCase();
     const containerSizeHint = String(body?.containerSizeHint ?? "").trim().toLowerCase();
     const traineeContext = body?.traineeContext ?? null;
 
-    if (!imageBase64) return jsonResponse({ error: "Missing imageBase64 payload." }, 400);
-    if (imageBase64.length > 4_200_000) return jsonResponse({ error: "Image payload too large." }, 413);
+    if (!rawImageBase64) return jsonResponse({ error: "Missing imageBase64 payload." }, 400);
+    const imgCheck = validateImageMagicBytes(rawImageBase64, rawMimeType);
+    if (!imgCheck.ok) {
+      return jsonResponse({ error: imgCheck.error }, imgCheck.status);
+    }
+    const imageBase64 = imgCheck.compactBase64;
+    const mimeType = imgCheck.mimeType;
 
     const clientHash = String(body?.imageHash ?? "").trim();
     const imageHash = clientHash.length >= 16 ? clientHash.slice(0, 64) : await computeSha256Hex(imageBase64);

@@ -52,6 +52,7 @@ class FoodScannerRepository {
     String? actorRole,
     required String eventType,
     PlateSizeHint plateSizeHint = PlateSizeHint.medium,
+    bool consentForDataset = false,
   }) =>
       _learningService.submitFeedback(
         originalAi: originalAi,
@@ -60,6 +61,7 @@ class FoodScannerRepository {
         actorRole: actorRole,
         eventType: eventType,
         plateSizeHint: plateSizeHint,
+        consentForDataset: consentForDataset,
       );
 
   Future<FoodAnalyzeResponse> analyzeFoodPhotoWithQuota(
