@@ -10,7 +10,7 @@ import { poolHealthSnapshot } from "./key_pool.ts";
 import { getLearnedSnapshot, recordLearningFeedbackViaRest } from "./learned_priors.ts";
 import { reconcileNutritionMath, type ScanModeApi } from "./nutrition_reference.ts";
 import { buildPrompt, NUTRITION_SCHEMA } from "./prompts.ts";
-import { sanitizeForPrompt, validateImageMagicBytes } from "./image_validator.ts";
+import { sanitizeForPrompt, validateImageMagicBytes, verifyFeedbackCaller } from "./image_validator.ts";
 import { dispatchVision, hasAnyConfiguredVisionProvider } from "./vision_dispatcher.ts";
 
 const corsHeaders = {
@@ -60,7 +60,28 @@ serve(async (req) => {
       if (payload.consent_for_dataset !== true) {
         return jsonResponse({ ok: true, skipped: true, reason: "consent_not_granted" }, 200);
       }
-      const result = await recordLearningFeedbackViaRest(payload);
+      // Require authenticated caller & derive role/identity from JWT (prevents spoofing/poisoning).
+      const caller = await verifyFeedbackCaller(req);
+      if (!caller.ok) {
+        return jsonResponse({ ok: false, error: caller.error }, caller.status);
+      }
+      const rawEventType = String(payload.event_type ?? "meal_calibrate").trim().toLowerCase();
+      const safeEventType = (!caller.isCoach && rawEventType === "coach_verified")
+        ? "meal_calibrate"
+        : rawEventType;
+      const safePayload: Record<string, unknown> = {
+        ...payload,
+        consent_for_dataset: true,
+        actor_role: caller.normalizedRole,
+        event_type: safeEventType,
+        trainee_id: caller.isCoach
+          ? String(payload.trainee_id ?? caller.userId).trim() || caller.userId
+          : caller.userId,
+      };
+      if (!caller.isCoach) {
+        delete safePayload.healed_response_json;
+      }
+      const result = await recordLearningFeedbackViaRest(safePayload);
       return jsonResponse(result, result.ok === false ? 422 : 200);
     }
 

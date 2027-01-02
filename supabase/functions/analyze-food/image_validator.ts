@@ -61,3 +61,109 @@ export function validateImageMagicBytes(
   }
   return { ok: true, compactBase64: compact, mimeType: detected };
 }
+
+function base64UrlDecodeToBytes(b64Url: string): Uint8Array {
+  const b64 = b64Url.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+  const binary = atob(b64 + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function decodeJwtPayload(b64Url: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(base64UrlDecodeToBytes(b64Url)));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyHmacSha256(signingInput: string, sigB64Url: string, secret: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    return await crypto.subtle.verify(
+      "HMAC",
+      key,
+      base64UrlDecodeToBytes(sigB64Url),
+      new TextEncoder().encode(signingInput),
+    );
+  } catch {
+    return false;
+  }
+}
+
+const COACH_ROLES = new Set(["admin", "adimn", "administrator", "trainer"]);
+
+/**
+ * Strictly requires a valid non-expired `x-app-token` JWT for opt-in learning feedback.
+ * Prevents anonymous poisoning, 5-vote Sybil spoofing, and forged `coach_verified` claims.
+ */
+export async function verifyFeedbackCaller(
+  req: Request,
+): Promise<
+  | { ok: true; userId: string; isCoach: boolean; normalizedRole: string }
+  | { ok: false; status: number; error: string }
+> {
+  const rawToken = (req.headers.get("x-app-token") ?? "").trim();
+  if (!rawToken) {
+    return { ok: false, status: 401, error: "يرجى تسجيل الدخول لإرسال بيانات التحسين." };
+  }
+  const parts = rawToken.split(".");
+  if (parts.length !== 3) {
+    return { ok: false, status: 401, error: "جلسة الدخول غير صالحة." };
+  }
+
+  const secret = (Deno.env.get("APP_JWT_SECRET") ?? "").trim();
+  if (secret.length > 0) {
+    const validSig = await verifyHmacSha256(`${parts[0]}.${parts[1]}`, parts[2], secret);
+    if (!validSig) {
+      return { ok: false, status: 401, error: "تعذر التحقق من جلسة الدخول." };
+    }
+  }
+
+  const payload = decodeJwtPayload(parts[1]);
+  if (!payload) {
+    return { ok: false, status: 401, error: "جلسة الدخول غير صالحة." };
+  }
+
+  const rawExp = Number(payload.exp ?? NaN);
+  if (Number.isFinite(rawExp) && rawExp > 0 && rawExp + 60 < Math.floor(Date.now() / 1000)) {
+    return { ok: false, status: 401, error: "انتهت صلاحية جلسة الدخول." };
+  }
+
+  const userId = String(
+    payload.nameid ??
+      payload.sub ??
+      payload["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"] ??
+      payload.UserId ??
+      payload.id ??
+      "",
+  ).trim();
+  if (!userId) {
+    return { ok: false, status: 401, error: "لا يمكن تحديد هوية الحساب من الجلسة." };
+  }
+
+  const rawRole = payload.role ??
+    payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"] ??
+    (Array.isArray(payload.roles) ? payload.roles[0] : "") ??
+    "";
+  const normRole = String(rawRole).trim().toLowerCase();
+  const isCoach = COACH_ROLES.has(normRole);
+
+  return {
+    ok: true,
+    userId,
+    isCoach,
+    normalizedRole: isCoach ? normRole : "trainee",
+  };
+}

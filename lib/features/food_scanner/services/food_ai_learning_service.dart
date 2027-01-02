@@ -244,30 +244,26 @@ class FoodAiLearningService {
     );
     if (payload == null) return false;
 
+    // Route exclusively through `analyze-food` (server enforces x-app-token,
+    // role/identity claims, and explicit opt-in consent before service_role RPC).
     try {
-      await _clientProvider()
-          .rpc('record_food_learning_feedback', params: {'p_payload': payload})
-          .timeout(const Duration(seconds: 7));
-      return true;
-    } catch (_) {
-      try {
-        final token =
-            (await SharedPreferencesHelper.getString(AppConstants.token))
-                    ?.trim() ??
-                '';
-        final res = await _clientProvider()
-            .functions
-            .invoke(
-              'analyze-food',
-              headers: token.isNotEmpty ? {'x-app-token': token} : const {},
-              body: {'action': 'feedback', 'payload': payload},
-            )
-            .timeout(const Duration(seconds: 8));
-        return res.status == 200;
-      } catch (e) {
-        log('FoodAiLearningService.submitFeedback skipped: $e');
-        return false;
-      }
+      final token =
+          (await SharedPreferencesHelper.getString(AppConstants.token))
+                  ?.trim() ??
+              '';
+      if (token.isEmpty) return false;
+      final res = await _clientProvider()
+          .functions
+          .invoke(
+            'analyze-food',
+            headers: {'x-app-token': token},
+            body: {'action': 'feedback', 'payload': payload},
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.status == 200;
+    } catch (e) {
+      log('FoodAiLearningService.submitFeedback skipped: $e');
+      return false;
     }
   }
 }

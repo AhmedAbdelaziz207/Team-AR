@@ -140,12 +140,17 @@ export function rankModelsByEmpiricalAccuracy(
 export async function recordLearningFeedbackViaRest(
   payload: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const cfg = restConfig();
-  if (!cfg) return { ok: false, reason: "supabase_unconfigured" };
+  const url = (Deno.env.get("SUPABASE_URL") ?? "").trim().replace(/\/$/, "");
+  const serviceKey = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
+  if (!url || !serviceKey) return { ok: false, reason: "service_role_unconfigured" };
   try {
-    const resp = await fetch(`${cfg.url}/rest/v1/rpc/record_food_learning_feedback`, {
+    const resp = await fetch(`${url}/rest/v1/rpc/record_food_learning_feedback`, {
       method: "POST",
-      headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ p_payload: payload }),
     });
     if (!resp.ok) return { ok: false, status: resp.status };
